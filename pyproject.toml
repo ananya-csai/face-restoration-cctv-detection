@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "frcd"
+version = "0.1.0"
+description = "Face restoration as a plug-in for surveillance face detection: degradation generator, detector wrappers and evaluation."
+authors = [{ name = "Ananya Shukla" }]
+requires-python = ">=3.9"
+dependencies = ["numpy", "opencv-python", "pandas", "pyyaml", "tqdm"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

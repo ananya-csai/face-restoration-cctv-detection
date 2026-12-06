@@ -1,0 +1,13 @@
+# Week 1: detection, evaluation and degradation. torch/torchvision come with Colab.
+numpy
+opencv-python
+pandas
+scipy
+tqdm
+matplotlib
+pyyaml
+scikit-image
+huggingface_hub
+gdown
+facexlib==0.3.0
+insightface==2.1

@@ -1,18 +1,4 @@
-# Initial dependency list. Exact versions are pinned after the first
-# successful Colab run and recorded in DECISIONS.md.
-numpy
-opencv-python
-pillow
-pyyaml
-pandas
-scipy
-tqdm
-matplotlib
-scikit-image
+# Full environment. Week 1 only needs requirements-core.txt.
+# Restoration packages (Week 2) are added and pinned after they are tested on Colab.
+-r requirements-core.txt
 lpips
-insightface
-onnxruntime-gpu
-basicsr
-facexlib
-realesrgan
-gfpgan

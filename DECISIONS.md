@@ -22,19 +22,24 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
-| RetinaFace | insightface model zoo | Non-commercial research only |
-| SCRFD-10GF | insightface model zoo | Non-commercial research only |
+| RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | facexlib licence to be confirmed in Week 1 |
+| SCRFD-10GF | insightface 2.1, `det_10g.onnx` from the buffalo_l pack | Non-commercial research only |
 
 - Detector input size: the image's own resolution (long side capped at 1024 px)
   for **every** pipeline, so detector-side resizing cannot erase or add an
   upscaling effect. The cap is applied identically to all arms.
-- Weights recorded with SHA-256 before the baseline run.
+- No detector may upscale an image internally. RetinaFace runs with
+  `use_origin_size=True`. SCRFD gets the image pasted at scale 1 onto a square
+  canvas of 320, 640 or 1024 px (smallest that fits), so its internal resize
+  factor is exactly 1; detections centred in the padding are dropped.
+- Score threshold for logging: 0.02 (full precision-recall curve).
+- Weights recorded with SHA-256 in each run's `*_meta.json`.
 
 ## 3. Pipelines and restoration arms
 
 | ID | Pipeline |
 | --- | --- |
-| P0 | Detect on the degraded image (upsampled with nearest-neighbour only if a size match is needed for scoring) |
+| P0 | Detect on the degraded low-resolution image itself; boxes are mapped back to original coordinates by the scale factor |
 | P1 | Bicubic upscale ×s → detect (resolution control) |
 | P2 | Real-ESRGAN ×s (x2plus / x4plus) → detect |
 | P3-G | P1 image → candidates (score ≥ 0.05) → align with the **detector's own** 5 landmarks → GFPGAN v1.4 → paste back → detect on full image |
@@ -51,7 +56,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Set | Size | Split |
 | --- | --- | --- |
-| WIDER FACE val, stratified by face size | 800 images | 200 validation / 600 test, fixed by seed |
+| WIDER FACE val, stratified by face size | 800 images (1–60 valid faces each; 4 quartile bins of median face height; seed 2026) | 200 validation / 600 test, stratified by bin |
 | DARK FACE train/val subset | 600 images | 150 / 450 |
 | ChokePoint frames with our boxes | ~500 frames | 100 / 400, split by video sequence |
 
@@ -66,6 +71,20 @@ Every condition = distance downscale s ∈ {2, 4} plus one of:
 compound (all of the above at mild level)} → 14 conditions. Parameters drawn
 per image from fixed ranges, logged per image, seeded. Restoration always
 returns the image to its original size, so a clean reference exists.
+
+Ranges (`src/frcd/degrade.py`, draft v0.2.1, after visual check on 6 Dec):
+
+| Factor | Range (LR pixels / linear light) | Compound (mild) |
+| --- | --- | --- |
+| Optical blur σ | 0.8–1.6 | 0.4–0.8 |
+| Motion blur length | 3–7 px, random angle | 2–4 px |
+| Sensor noise (shot gain, read σ) | 0.002–0.010, 0.010–0.030 | 0.001–0.004, 0.005–0.012 |
+| H.264 (libx264, yuv420p) CRF | 32–40 | 26–30 |
+| Low-light exposure | 0.01–0.05 (+ fixed sensor noise) | 0.15–0.35 |
+
+Change on 6 Dec: low-light exposure lowered from 0.08–0.20 (too bright, mean
+intensity barely changed) and motion length lowered from 5–11 (too strong at
+×4) after rendering all conditions on a test face.
 
 ## 6. Metrics and operating points
 
@@ -100,3 +119,4 @@ returns the image to its original size, so a clean reference exists.
 | --- | --- | --- |
 | 2026-12-06 | File created | Stage 2 complete |
 | 2026-12-06 | v0.2: constraints, public-only data, pipelines, metrics, hypotheses | Direction approved; Colab-only and no-application data constraints |
+| 2026-12-06 | v0.2.1: detector input rules, P0 definition, subset rule, degradation ranges | Implementation of Week 1 code |
