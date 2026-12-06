@@ -91,6 +91,8 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 - AP at IoU 0.5 and 0.75.
 - Recall at a fixed false-positives-per-image budget, threshold chosen on the
   validation split and applied unchanged to test.
+- Background candidate (for the hallucination rate): a restored candidate whose
+  IoU with every annotated face, ignored faces included, is below 0.3.
 - Results per effective face-height bin (height after degradation):
   <8, 8–16, 16–32, ≥32 px.
 - False positives per image; **hallucination rate**: share of non-face
@@ -120,3 +122,4 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 | 2026-12-06 | File created | Stage 2 complete |
 | 2026-12-06 | v0.2: constraints, public-only data, pipelines, metrics, hypotheses | Direction approved; Colab-only and no-application data constraints |
 | 2026-12-06 | v0.2.1: detector input rules, P0 definition, subset rule, degradation ranges | Implementation of Week 1 code |
+| 2026-12-06 | Hallucination-rate background rule (IoU < 0.3 with every annotated face) | Written into the proposal; needed to define H exactly |

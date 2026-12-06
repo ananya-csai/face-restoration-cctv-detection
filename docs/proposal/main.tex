@@ -8,105 +8,205 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{array}
-\usepackage{tabularx}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds}
+\usetikzlibrary{positioning,arrows.meta,calc,fit,backgrounds,shapes.geometric}
 \usepackage{pifont}
 \newcommand{\cmark}{\ding{51}}
 \newcommand{\xmark}{\ding{55}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+% light tints used in the figures (kept close to grey on purpose)
+\definecolor{tintA}{HTML}{EEF3F9}
+\definecolor{tintB}{HTML}{F6F1E7}
+\definecolor{tintC}{HTML}{EDF5EE}
+\definecolor{tintD}{HTML}{F7ECEC}
+\definecolor{frameA}{HTML}{5B7DA8}
+\definecolor{frameB}{HTML}{A8843F}
+\definecolor{frameC}{HTML}{5E8C63}
+\definecolor{frameD}{HTML}{A55B5B}
 
 \begin{document}
 
 \title{Effectiveness of Facial Restoration Techniques for Facial Detection in CCTV Images\\
 \large Project Proposal
-\thanks{$^{\ast}$Research intern at the Computer Vision and Biometrics Lab (CVBL), IIIT Allahabad.}}
+\thanks{$^{\ast}$Research intern at the Computer Vision and Biometrics Lab (CVBL), Indian Institute of Information Technology Allahabad.}}
 
 \author{Ananya Shukla$^{\ast}$\\
 Department of Computer Science and Engineering, Manipal University Jaipur, India\\
-{\tt\small ananyashukla.0777@gmail.com}
-% Add supervisor name(s) here if the lab expects them on the proposal, e.g.
-% \\ Supervisor Name, Indian Institute of Information Technology, Allahabad, India
+{\tt\small ananyashukla.0777@gmail.com}\\[4pt]
+\normalsize Supervisor: Dr.\ Shiv Ram Dubey, Indian Institute of Information Technology Allahabad, India\\
+{\tt\small srdubey@iiita.ac.in}
 }
 
 \maketitle
 
 %%%%%%%%% ABSTRACT
 \begin{abstract}
-Face detection is the first step of almost every CCTV analytics pipeline, but faces in surveillance footage are often small, blurred, noisy, compressed and poorly lit. Super-resolution and blind face restoration models such as Real-ESRGAN, GFPGAN and CodeFormer produce convincing faces and are often suggested as pre-processing for such footage, but whether they help a face detector is unclear. These models are trained for perceptual quality rather than detection, they enlarge the image (which on its own can help a detector), and their strong face priors may create faces that are not there. In this project we will run a controlled study of pretrained restoration models used as plug-in pre-processors for two frozen face detectors, RetinaFace and SCRFD. We generate 14 seeded CCTV-style degradations on WIDER FACE and also test real night-time (DARK FACE) and real surveillance (ChokePoint) images. A bicubic upscaling arm at the same scale separates the effect of resolution from the effect of restored detail, and a false-detection audit measures how often restoration turns background regions into detected faces. Results will be reported per face size with bootstrap confidence intervals, together with image-quality scores and run time, so that we can say when restoration is worth using and when it is not.
-The code is available at \href{https://github.com/ananya-csai/face-restoration-cctv-detection}{https://github.com/ananya-csai/face-restoration-cctv-detection}.
+Restoration models such as GFPGAN, CodeFormer and Real-ESRGAN are often suggested as a first step for poor CCTV footage, on the assumption that a face which looks clearer is also easier to detect. That assumption is rarely tested. A restorer is trained for perceptual quality, not for detection; most restorers also enlarge the image, and enlargement on its own may explain part of any gain; and a strong face prior can draw a face where there is none. This project measures what pretrained restoration actually does to two frozen face detectors, RetinaFace and SCRFD. We apply 14 seeded CCTV-style degradations to WIDER FACE and also use real night-time (DARK FACE) and real surveillance (ChokePoint) images. A bicubic arm at the same scale separates the gain from resolution from the gain from restored detail, and a false-detection audit counts how often restoration turns background into a detected face. Results will be reported by face size with paired bootstrap confidence intervals, together with image-quality scores and run time, and the protocol is fixed before any test image is evaluated. The study runs on free Google Colab, and the code is at \href{https://github.com/ananya-csai/face-restoration-cctv-detection}{github.com/ananya-csai/face-restoration-cctv-detection}.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Face detection, face restoration, super-resolution, CCTV, surveillance, image degradation, false detections, evaluation.
+Face detection, blind face restoration, super-resolution, CCTV, surveillance, image degradation, false detections.
 \end{IEEEkeywords}
 
 %%%%%%%%% BODY TEXT
 \section{Introduction}
-CCTV cameras are mounted far from people, use small sensors and compress their video heavily, so recorded faces are often only a few pixels tall and are further damaged by blur, noise, H.264 artefacts and low light. Face detection is the first stage of any system that uses these faces, so every missed face is lost for all later stages. Modern detectors such as RetinaFace~\cite{deng2020retinaface} and SCRFD~\cite{guo2022scrfd} perform well on benchmarks like WIDER FACE~\cite{yang2016wider}, but their performance falls quickly for tiny faces~\cite{hu2017tiny} and under natural corruptions~\cite{dooley2022robustness}. In real surveillance data~\cite{gunther2017ucccs,das2026cvblcctv} these conditions are the norm.
+A CCTV camera is usually mounted high and far from the people it records, it has a small sensor, and its video is compressed hard before it is stored. The faces it captures are therefore often only a few pixels tall and are further spoiled by blur, sensor noise, H.264 artefacts and poor light. Face detection is the first stage of any system that uses these faces, so a face that is missed here is lost for every later stage. Detectors such as RetinaFace~\cite{deng2020retinaface} and SCRFD~\cite{guo2022scrfd} work well on WIDER FACE~\cite{yang2016wider}, but their accuracy falls quickly for tiny faces~\cite{hu2017tiny} and under common corruptions~\cite{dooley2022robustness}, and in real surveillance data~\cite{gunther2017ucccs,das2026cvblcctv} these conditions are normal rather than rare.
 
-Meanwhile, face super-resolution and blind face restoration have advanced quickly~\cite{jiang2023fsrsurvey,li2025frsurvey}, and placing such a model in front of a face detector is a natural idea. There are three reasons to doubt that this simply works. First, restoration models are optimised for how images look, and perceptual quality and fidelity are known to trade off against each other~\cite{blau2018perception}; a better-looking image is not necessarily a more detectable one. Second, most restorers also upscale the image, and upscaling alone may explain much of any gain, because detectors struggle mainly with small faces. Third, face priors can generate face-like structure where there is none; for low-resolution recognition, generative restoration has recently been shown to inflate false alarms~\cite{apartsin2026manufactured}. For detection, the same effect would appear as false positives.
+Face super-resolution and blind face restoration have improved a great deal in the same period~\cite{jiang2023fsrsurvey,li2025frsurvey}, so it is tempting to put a restorer in front of the detector. There are three reasons to be careful. First, restorers are trained to make images look good, and how good an image looks is not the same as how faithful it is~\cite{blau2018perception}; nothing guarantees that the detector benefits. Second, most restorers also upscale, and detectors struggle mainly with small faces, so part of any gain may come from enlarging the image rather than from restored detail. Third, a face prior can create face-like structure in a background region. For low-resolution recognition, generative restoration has recently been reported to inflate false alarms~\cite{apartsin2026manufactured}; for detection, the same effect would appear as false positives.
 
-Earlier work asked whether restoration helps other vision tasks, such as super-resolution for several other vision tasks~\cite{dai2016srhelpful}, dehazing for classification~\cite{pei2018haze} and denoising for high-level vision~\cite{liu2018denoising}. Work on small faces usually trains the restoration network together with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface}. We did not find a study that measures what off-the-shelf face restoration does to a frozen face detector on CCTV-like degradations while controlling for resolution and measuring false detections. This project fills that gap. Our planned contributions are:
-\begin{enumerate}
-  \item A controlled plug-in evaluation of SR and face restoration models with two pretrained detectors, 14 CCTV-style degradations and two real datasets, reported by face size with confidence intervals.
-  \item A resolution-versus-detail decomposition using a bicubic arm at the same scale.
-  \item A false-detection audit of face-prior restorers, including a CodeFormer fidelity-weight sweep.
-  \item A seeded CCTV degradation generator and face boxes for a ChokePoint subset (code and annotations only), plus guidance on when restoration is worth its run time.
-\end{enumerate}
+Whether restoration helps a later vision task has been asked before, for super-resolution~\cite{dai2016srhelpful}, dehazing~\cite{pei2018haze} and denoising~\cite{liu2018denoising}, and work on tiny faces usually trains the restoration network together with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface}. What we did not find in our search (Section~\ref{sec:search}) is a controlled measurement of what an \emph{off-the-shelf} restorer does to a \emph{fixed} face detector on CCTV-like images, with the resolution effect separated out and with false detections counted. Fig.~\ref{fig:pipeline} outlines the study we propose to fill this gap, and the questions it answers are listed below.
+
+\vspace{2pt}
+\noindent\fbox{\begin{minipage}{0.955\columnwidth}
+\textbf{Research questions}\\[2pt]
+\textbf{RQ1.} Does plug-in restoration improve, keep or reduce face detection accuracy on CCTV-style images, and for which degradations and detectors?\\[1pt]
+\textbf{RQ2.} How much of any gain comes from resolution alone (bicubic upscaling) and how much from restored detail?\\[1pt]
+\textbf{RQ3.} How does the effect depend on the size of the face?\\[1pt]
+\textbf{RQ4.} Do face-prior restorers raise false detections, and does this depend on the CodeFormer fidelity weight?\\[1pt]
+\textbf{RQ5.} Do image-quality metrics predict the change in detection accuracy, and is the extra run time worth it?
+\end{minipage}}
+\vspace{2pt}
+
+Our planned contributions are the following.
+\begin{itemize}
+  \item \textbf{A controlled plug-in evaluation.} Super-resolution and face restoration models are tested in front of two pretrained detectors under 14 synthetic CCTV-style degradations and two real degraded datasets, with results reported by face size and with confidence intervals.
+  \item \textbf{A resolution-versus-detail decomposition.} A bicubic arm at the same scale isolates the share of the gain that enlarging the image explains.
+  \item \textbf{A false-detection audit.} We measure how often a restorer turns a background region into a detected face, using annotated images and face-free negative controls.
+  \item \textbf{Reproducible material.} A seeded, fully logged degradation generator, our face boxes for a ChokePoint subset (annotations only, no images), and guidance on when restoration is worth its cost.
+\end{itemize}
+We do not claim to propose a new restoration or detection network. The contribution is methodological and empirical: a measurement of what existing restoration is worth for face detection on surveillance-style images, and where it fails.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!70},
+  darr/.style={-{Stealth[length=1.8mm]}, semithick, dashed, draw=black!50},
+  grp/.style={draw=#1, dashed, rounded corners=3pt, inner sep=5pt},
+  glabel/.style={font=\scriptsize\itshape, anchor=south west, inner sep=1.5pt}
+]
+% ---------- data
+\node[box, text width=2.55cm] (src) at (0,1.35) {\textbf{Clean source}\\ WIDER FACE val\\ \scriptsize 800 images, stratified\\ \scriptsize by face size};
+\node[box, text width=2.9cm] (gen) at (3.45,1.35) {\textbf{Degradation generator $D_\theta$}\\ \scriptsize downscale $s\!\in\!\{2,4\}$ + blur,\\ \scriptsize motion, noise, H.264, low light\\ \scriptsize or compound (14 conditions)};
+\node[box, text width=2.55cm] (real) at (0,-1.45) {\textbf{Real degraded data}\\ DARK FACE (night)\\ ChokePoint (CCTV)};
+\node[box, text width=1.45cm, minimum height=1.05cm] (xd) at (6.15,0) {Degraded\\ image $x_d$};
+\node[box, text width=1.75cm, dashed] (ll) at (6.15,-1.75) {\textbf{LL} Zero-DCE\\ \scriptsize low-light sets};
+\begin{scope}[on background layer]
+\node[grp=frameA, fill=tintA, fit=(src)(gen)(real)(xd)(ll)] (g1) {};
+\end{scope}
+\node[glabel, text=frameA] at (g1.north west) {Input data};
+% ---------- arms
+\node[box, text width=4.55cm, anchor=west] (p0) at (8.05,2.2) {\textbf{P0}\; no restoration \scriptsize(boxes mapped back by $s$)};
+\node[box, text width=4.55cm, anchor=west] (p1) at (8.05,1.15) {\textbf{P1}\; bicubic $\uparrow s$ \scriptsize(resolution control)};
+\node[box, text width=4.55cm, anchor=west] (p2) at (8.05,0.1) {\textbf{P2}\; Real-ESRGAN $\uparrow s$ \scriptsize(general SR)};
+\node[box, text width=4.55cm, anchor=west] (p3) at (8.05,-1.2) {\textbf{P3}\; bicubic $\uparrow s$, then face restoration on candidates: GFPGAN, CodeFormer ($w$), DifFace \scriptsize(Fig.~\ref{fig:p3})};
+\begin{scope}[on background layer]
+\node[grp=frameC, fill=tintC, fit=(p0)(p1)(p2)(p3)] (g2) {};
+\end{scope}
+\node[glabel, text=frameC] at (g2.north west) {Pre-processing arms};
+% ---------- detector
+\node[box, text width=2.15cm, minimum height=3.9cm] (det) at (14.55,0.45) {\textbf{Frozen detector $F$}\\[2pt] RetinaFace-R50\\ SCRFD-10GF\\[3pt] \scriptsize native resolution,\\ \scriptsize no internal resizing,\\ \scriptsize thresholds fixed\\ \scriptsize on validation};
+\begin{scope}[on background layer]
+\node[grp=frameB, fill=tintB, fit=(det)] (g3) {};
+\end{scope}
+\node[glabel, text=frameB] at (g3.north west) {Detection};
+% ---------- evaluation
+\node[box, text width=3.1cm, anchor=west] (m1) at (16.25,1.95) {\textbf{Accuracy}\\ \scriptsize AP@0.5/0.75 by face size,\\ \scriptsize recall at fixed FPPI};
+\node[box, text width=3.1cm, anchor=west] (m2) at (16.25,0.7) {\textbf{False-detection audit}\\ \scriptsize hallucination rate $H$,\\ \scriptsize negative-control hits};
+\node[box, text width=3.1cm, anchor=west] (m3) at (16.25,-0.55) {\textbf{Quality and cost}\\ \scriptsize PSNR/SSIM/LPIPS, NIQE,\\ \scriptsize latency per image};
+\node[box, text width=3.1cm, anchor=west] (m4) at (16.25,-1.8) {\textbf{Analysis}\\ \scriptsize bootstrap CIs, Eq.~(\ref{eq:decomp}),\\ \scriptsize restore-or-not guidance};
+\begin{scope}[on background layer]
+\node[grp=frameD, fill=tintD, inner xsep=9pt, fit=(m1)(m2)(m3)(m4)] (g4) {};
+\end{scope}
+\node[glabel, text=frameD] at (g4.north west) {Evaluation};
+% ---------- arrows
+\draw[arr] (src) -- (gen);
+\draw[arr] (gen.east) -| (xd.north);
+\draw[arr] (real.east) -- ++(1.6,0) |- ($(xd.west)+(0,-0.25)$);
+\coordinate (split) at (7.5,0);
+\draw[semithick, draw=black!70] (xd.east) -- (split);
+\foreach \p in {p0,p1,p2,p3} { \draw[arr] (split) |- (\p.west); }
+\draw[darr] (xd.south) -- (ll.north);
+\draw[darr] (ll.east) -| ($(split)+(0,-0.55)$);
+\foreach \p in {p0,p1,p2,p3} { \draw[arr] (\p.east) -- (\p.east -| det.west); }
+\draw[arr] (det.east |- m1.west) -- (m1.west);
+\draw[arr] (det.east |- m2.west) -- (m2.west);
+\draw[arr] (det.east |- m3.west) -- (m3.west);
+\draw[arr] (m1.east) -- ++(0.13,0) |- (m4.east);
+\draw[semithick, draw=black!70] (m2.east) -- ++(0.13,0);
+\draw[semithick, draw=black!70] (m3.east) -- ++(0.13,0);
+\end{tikzpicture}}
+\caption{Overview of the proposed study. Synthetic (WIDER FACE) and real (DARK FACE, ChokePoint) degraded images pass through four pre-processing arms, plus an optional low-light arm, before the same frozen detector. Every arm is scored by the same evaluation code, so a difference between arms can only come from pre-processing. P1 is the resolution control used in Eq.~(\ref{eq:decomp}).}
+\label{fig:pipeline}
+\end{figure*}
 
 \section{Related Work}
 \subsection{Face Detection in Surveillance and at Low Resolution}
-WIDER FACE~\cite{yang2016wider} made scale, blur and illumination explicit factors in face detection evaluation, and Hu and Ramanan~\cite{hu2017tiny} showed that tiny faces need context and scale-specific templates. RetinaFace~\cite{deng2020retinaface} and SCRFD~\cite{guo2022scrfd} are accurate, fast and widely used, so we use them as fixed, pretrained detectors. Robustness studies show that face detectors lose accuracy under common corruptions~\cite{dooley2022robustness}, and surveillance benchmarks such as UCCS~\cite{gunther2017ucccs} and the CVBL-CCTV-Face dataset~\cite{das2026cvblcctv} confirm that long distance, motion and poor image quality make surveillance faces hard to detect and recognise.
+WIDER FACE~\cite{yang2016wider} made scale, blur and illumination explicit factors in face detection evaluation, and Hu and Ramanan~\cite{hu2017tiny} showed that tiny faces need context and scale-specific templates. RetinaFace~\cite{deng2020retinaface} and SCRFD~\cite{guo2022scrfd} are accurate, fast and widely used, which is why we keep them fixed and pretrained. Dooley et al.~\cite{dooley2022robustness} measured how face detectors lose accuracy under common corruptions, and surveillance benchmarks such as UCCS~\cite{gunther2017ucccs} and CVBL-CCTV-Face~\cite{das2026cvblcctv} show how distance, motion and low image quality make faces hard to detect and recognise.
 
 \subsection{Face Super-Resolution and Blind Face Restoration}
-Surveys of face super-resolution~\cite{jiang2023fsrsurvey} and face restoration~\cite{li2025frsurvey} describe a move from non-blind models trained on one known degradation to blind models that handle unknown, mixed degradations. GFPGAN~\cite{wang2021gfpgan} uses a pretrained face GAN as a prior, CodeFormer~\cite{zhou2022codeformer} looks up a learned codebook and exposes a weight $w$ that trades fidelity for quality, Real-ESRGAN~\cite{wang2021realesrgan} is trained on synthetic real-world degradations, and DifFace~\cite{yue2024difface} uses a diffusion prior. These models are mostly judged by image-quality metrics, which may not reflect what a detector needs~\cite{blau2018perception}.
+Surveys of face super-resolution~\cite{jiang2023fsrsurvey} and face restoration~\cite{li2025frsurvey} describe a move from models trained on one known degradation to blind models that handle unknown, mixed degradations. GFPGAN~\cite{wang2021gfpgan} uses a pretrained face GAN as a prior, CodeFormer~\cite{zhou2022codeformer} predicts codes from a learned codebook and has a weight $w$ that trades quality for fidelity, Real-ESRGAN~\cite{wang2021realesrgan} is trained on synthetic real-world degradations, and DifFace~\cite{yue2024difface} uses a diffusion prior. These models are mainly judged by image-quality scores and by eye, and such scores need not reflect what a detector needs~\cite{blau2018perception}.
 
-\subsection{Low-Light Enhancement and Night-Time Face Detection}
-Zero-DCE~\cite{guo2020zerodce} enhances low-light images without paired data, and surveys and benchmarks~\cite{li2022lowlightsurvey,liu2021lowlightbench} have checked whether enhancement helps later tasks. The UG2+ benchmark~\cite{yang2020ug2} introduced the DARK FACE detection track, and HLA-Face~\cite{wang2021hlaface} adapts a detector to low light instead of only enhancing the input. Because enhancement-then-detection is already studied for low light~\cite{liu2021lowlightbench,yang2020ug2}, we treat low light as one condition among several, not as our focus.
+\subsection{Low-Light Enhancement and Night-Time Detection}
+Zero-DCE~\cite{guo2020zerodce} enhances low-light images without paired data, and a survey~\cite{li2022lowlightsurvey} and a benchmark~\cite{liu2021lowlightbench} have looked at whether enhancement helps later tasks. The UG2+ benchmark~\cite{yang2020ug2} introduced the DARK FACE detection track, and HLA-Face~\cite{wang2021hlaface} adapts the detector to low light instead of only enhancing the input. Because enhancement before detection is already studied for low light, we treat low light as one condition among several and not as the focus.
 
-\subsection{Does Restoration Help Downstream Tasks?}
-Table~\ref{tab:related} summarises the closest work. Methods that train restoration jointly with a detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface,haris2021taskdriven} show that task-aware restoration can help, but not what happens when an off-the-shelf restorer is placed before an existing detector. Studies of off-the-shelf restoration as pre-processing target other tasks~\cite{dai2016srhelpful,pei2018haze,liu2018denoising}, and the false alarms reported for recognition~\cite{apartsin2026manufactured} motivate our false-detection audit.
+\subsection{Does Restoration Help a Later Task?}
+\label{sec:search}
+Table~\ref{tab:related} places the closest work. Methods that train restoration with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface,haris2021taskdriven} show that task-aware restoration can help, but they do not tell a practitioner what happens when an existing restorer is put in front of an existing detector. Studies of off-the-shelf restoration as pre-processing look at other tasks~\cite{dai2016srhelpful,pei2018haze} or at low light only~\cite{liu2021lowlightbench}, and the false alarms reported for recognition~\cite{apartsin2026manufactured} motivate our audit. Claims of the form ``no study does X'' are only as good as the search behind them: we searched Semantic Scholar and OpenAlex records through Consensus and the open web on 6 December 2026, screened on title and abstract, and checked every cited record on its official page. The search was done by one person and is not a full systematic review, so the gap above refers to the works we found.
 
 \begin{table}[!t]
-\caption{Closest prior work and how this project differs.}
+\caption{Positioning against the closest work. ``Off-the-shelf'' means a pretrained restorer used unchanged before an unchanged downstream model.}
 \label{tab:related}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{L{0.21\columnwidth}L{0.33\columnwidth}L{0.38\columnwidth}}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{L{0.15\columnwidth}L{0.27\columnwidth}L{0.21\columnwidth}C{0.13\columnwidth}C{0.12\columnwidth}}
 \toprule
-Work & Task & How restoration is used \\
+Work & Task & Degradation & Off-the-shelf & Face det. \\
 \midrule
-\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface,haris2021taskdriven} & Tiny face, face or object detection & Super-resolution trained jointly with, or built into, the detector \\
-\cite{dai2016srhelpful,pei2018haze,liu2018denoising} & Recognition, classification, segmentation & Super-resolution, dehazing or denoising before the task network \\
-\cite{wang2021hlaface,liu2021lowlightbench} & Low-light detection & Enhancement or joint adaptation \\
-\cite{apartsin2026manufactured} & Open-set face recognition & Generative restoration; reports more false alarms \\
+\cite{bai2018tinyfacegan,zhang2020mtgan} & tiny faces, small objects & low resolution & \xmark & \cmark \\
+\cite{wang2023efficientsrface} & face detection & low resolution & \xmark & \cmark \\
+\cite{haris2021taskdriven} & object detection & low resolution & \xmark & \xmark \\
+\cite{dai2016srhelpful} & several vision tasks & low resolution & \cmark & \xmark \\
+\cite{pei2018haze} & classification & haze & \cmark & \xmark \\
+\cite{liu2018denoising} & high-level vision & noise & \xmark & \xmark \\
+\cite{wang2021hlaface} & face detection & low light & \xmark & \cmark \\
+\cite{liu2021lowlightbench} & enhancement + tasks & low light & \cmark & \cmark \\
+\cite{apartsin2026manufactured} & face recognition & low resolution & \cmark & \xmark \\
 \midrule
-\textbf{This project} & \textbf{Face detection on CCTV-style images} & \textbf{Off-the-shelf SR and face restoration as plug-ins, with a bicubic control and a false-detection audit} \\
+This work & face detection & 14 CCTV-style + real & \cmark & \cmark \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Problem Statement}
-Let $x$ be an image with annotated face boxes, $D_\theta$ a degradation with parameters $\theta$ (distance downscaling by a factor $s$ followed by blur, motion, noise, compression or low light), and $F$ a frozen face detector. A restorer $R$ maps the degraded image $x_d = D_\theta(x)$ back to the original size, $\hat{x} = R(x_d)$, and the detector is run on $\hat{x}$. Let $U_s$ be plain bicubic upscaling by $s$. For any restorer we measure
+\textit{Notation.}
+Let $x$ be an image with annotated face boxes and $F$ a frozen face detector. A degradation $D_\theta$ with parameters $\theta$ first downscales $x$ by $s$ and then applies at most one of optical blur $B_\sigma$, motion blur $M_{\ell,\phi}$, low exposure $L_e$, sensor noise $N_{a,b}$ and H.264 coding $E_q$ (all of them, at a mild level, for the compound condition). The operators are applied in the order of a camera pipeline,
 \begin{equation}
-\begin{aligned}
+\boxed{\;x_d = D_\theta(x) = E_q\Big(N_{a,b}\big(L_e(M_{\ell,\phi}(B_\sigma(\downarrow_s x)))\big)\Big),\;}
+\label{eq:degr}
+\end{equation}
+where an operator that is not part of a condition is the identity. A restorer $R$ returns an image at the original size, $\hat{x}=R(x_d)$, and $U_s$ denotes plain bicubic upscaling by $s$. We write $\mathrm{AP}(F)$ for the average precision of the detector on $x_d$ itself and $\mathrm{AP}(F\!\circ\!R)$ for the detector run on the restored image.
+
+\textit{Target quantities.}
+The central quantity is the change in accuracy caused by a restorer, split into a resolution part and a detail part:
+\begin{equation}
+\boxed{\begin{aligned}
 \underbrace{\mathrm{AP}(F\!\circ\!R) - \mathrm{AP}(F)}_{\text{total gain}}
 &= \underbrace{\mathrm{AP}(F\!\circ\!U_s) - \mathrm{AP}(F)}_{\text{resolution}}\\
-&\quad + \underbrace{\mathrm{AP}(F\!\circ\!R) - \mathrm{AP}(F\!\circ\!U_s)}_{\text{restored detail}},
-\end{aligned}
+&\quad + \underbrace{\mathrm{AP}(F\!\circ\!R) - \mathrm{AP}(F\!\circ\!U_s)}_{\text{restored detail}}.
+\end{aligned}}
+\label{eq:decomp}
 \end{equation}
-where $\mathrm{AP}(F)$ is the average precision of the detector on $x_d$ itself. The second term tells us what the restorer adds beyond enlarging the image. We also measure the cost of each restorer in false positives and run time. The project asks five research questions:
-\begin{itemize}
-  \item \textbf{RQ1:} Does plug-in restoration improve, keep or reduce face detection accuracy on CCTV-style images, and for which degradations and detectors?
-  \item \textbf{RQ2:} How much of any gain comes from resolution alone (bicubic) and how much from restored detail?
-  \item \textbf{RQ3:} How does the effect change with face size?
-  \item \textbf{RQ4:} Do face-prior restorers increase false detections, and does this depend on the CodeFormer fidelity weight?
-  \item \textbf{RQ5:} Do image-quality metrics predict detection gains, and is the extra run time worth it?
-\end{itemize}
-Table~\ref{tab:hyp} lists the hypotheses we fix before looking at any test data, together with the rule we will use to accept or reject each one. The scope is face detection only; we do not attempt face recognition or identification.
+RQ1 asks for the sign of the total gain, RQ2 for the share of the resolution term, and RQ3 for both terms within each face-size bin. The cost side is measured by false positives and by the hallucination rate $H$ of Section~\ref{sec:audit} (RQ4), and by run time (RQ5).
+
+\textit{Scope.}
+The task is face detection only. We do not identify or recognise anyone, we do not fine-tune the detectors or the restorers, and we do not use video or temporal information. Table~\ref{tab:hyp} lists the hypotheses we fix before looking at test data, each with the rule used to accept or reject it.
 
 \begin{table}[!t]
 \caption{Hypotheses and decision rules, fixed before test evaluation.}
@@ -114,95 +214,90 @@ Table~\ref{tab:hyp} lists the hypotheses we fix before looking at any test data,
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{c L{0.45\columnwidth} L{0.40\columnwidth}}
+\begin{tabular}{c L{0.46\columnwidth} L{0.40\columnwidth}}
 \toprule
 ID & Hypothesis & Decision rule \\
 \midrule
-H1 & No restorer improves AP under every degradation & Count conditions whose 95\% CI of $\Delta$AP is above 0 \\
-H2 & Bicubic upscaling gives most of the gain of learned SR & Resolution term $\geq 50\%$ of total gain \\
-H3 & Gains concentrate on 8--32\,px faces and vanish or reverse below 8\,px & Sign and CI of $\Delta$AP per size bin \\
-H4 & Restoration helps less under compression and low light than under blur and downscaling & Compare $\Delta$AP across conditions \\
-H5 & Face priors raise false detections, more so as CodeFormer $w$ falls & CI of $\Delta$hallucination rate $>0$; trend over $w$ \\
-H6 & Image-quality metrics predict $\Delta$AP only weakly & Spearman $|\rho| < 0.5$ \\
+H1 & No restorer improves AP under every degradation & Count conditions whose 95\% CI of the total gain lies above 0 \\
+H2 & Bicubic upscaling gives most of the gain of learned SR & Resolution term $\geq 50\%$ of the total gain \\
+H3 & Gains are largest for 8--32\,px faces and vanish or reverse below 8\,px & Sign and CI of the gain in each size bin \\
+H4 & Restoration helps less under compression and low light than under blur and downscaling & Gains compared across conditions \\
+H5 & Face priors raise false detections, more so as CodeFormer $w$ falls & CI of the change in $H$ above 0; trend over $w$ \\
+H6 & Image-quality metrics predict the gain only weakly & Spearman $|\rho| < 0.5$ \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\section{Proposed Solution}
+Our solution is an evaluation framework, not a new network (Fig.~\ref{fig:pipeline}). All arms share the same detectors, thresholds and evaluation code.
+
+\subsection{CCTV-Style Degradation Generator}
+Each condition downscales the image by $s\in\{2,4\}$ with area interpolation and then applies one factor of Eq.~(\ref{eq:degr}): Gaussian blur, linear motion blur with a random angle, Poisson--Gaussian sensor noise in linear light, low exposure with added sensor noise, a real H.264 encode and decode with \texttt{libx264} at high CRF, or a mild compound of all of them. Parameters are drawn per image from fixed ranges with a seed derived from the image ID, and every value is logged, so any degraded image can be rebuilt exactly. The ranges were checked visually before any experiment; for example, the low-light exposure range was lowered after the first preview turned out too bright.
+
+\subsection{Restoration Arms}
+P0 runs the detector on the degraded image and maps the boxes back by $s$. P1 is bicubic upscaling, the resolution control. P2 is Real-ESRGAN~\cite{wang2021realesrgan} at the same scale. P3 (Fig.~\ref{fig:p3}a) restores only face candidates: the detector is run on the P1 image at a low score threshold, each candidate is aligned with the detector's own five landmarks, restored with GFPGAN v1.4~\cite{wang2021gfpgan} or CodeFormer~\cite{zhou2022codeformer} ($w\in\{0.2,0.5,0.8\}$), and pasted back before the final detection. We do not use the face detector bundled with these tools, because it would bring a second detector into the comparison. DifFace~\cite{yue2024difface} is run on a small subset because of its cost, and Zero-DCE~\cite{guo2020zerodce} is added for low-light images.
+
+\subsection{Detectors and Input Handling}
+RetinaFace-R50~\cite{deng2020retinaface} and SCRFD-10GF~\cite{guo2022scrfd} are used with public pretrained weights. Both run at the image's own resolution, with the long side capped at 1024\,px for every arm, and neither may resize the input internally. Without this rule a detector could silently upscale the P0 image and hide the effect we want to measure.
 
 \begin{figure*}[!t]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
   font=\footnotesize,
-  node distance=4mm,
-  box/.style={draw=black!70, rounded corners=2pt, align=center, inner sep=3pt, fill=#1},
-  box/.default=white,
-  arr/.style={-{Stealth[length=2mm]}, thick, draw=black!75},
-  darr/.style={-{Stealth[length=2mm]}, thick, dashed, draw=black!55}
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white, text width=#1},
+  box/.default=2.2cm,
+  dec/.style={draw=black!65, diamond, aspect=2.1, align=center, inner sep=0.5pt, fill=tintB, font=\scriptsize},
+  outc/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, font=\scriptsize\scshape},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!70},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}
 ]
-% inputs
-\node[box=blue!8, text width=2.6cm] (src) at (0,1.3) {\textbf{Clean source}\\ WIDER FACE val\\ (800 images, stratified by face size)};
-\node[box=blue!8, text width=2.6cm] (real) at (0,-1.6) {\textbf{Real degraded data}\\ DARK FACE (night)\\ ChokePoint (CCTV portals)};
-% generator
-\node[box=yellow!15, text width=3.1cm] (gen) at (3.75,1.3) {\textbf{CCTV degradation generator $D_\theta$}\\ downscale $s\in\{2,4\}$ + one of: blur, motion, noise, H.264, low light, compound\\ \scriptsize 14 conditions, seeded, logged per image};
-% degraded input
-\node[box=gray!12, text width=1.6cm, minimum height=1.1cm] (xd) at (6.9,0) {\textbf{Degraded image $x_d$}};
-\node[box=white, dashed, text width=1.9cm] (ll) at (6.9,-1.75) {LL: Zero-DCE\\ \scriptsize (low-light sets only)};
-% pipelines
-\node[box=green!8, text width=4.9cm, anchor=west] (p0) at (8.55,2.25) {\textbf{P0} \; no restoration (detect on $x_d$, boxes rescaled)};
-\node[box=green!8, text width=4.9cm, anchor=west] (p1) at (8.55,1.15) {\textbf{P1} \; bicubic $\uparrow s$ \; {\scriptsize(resolution control)}};
-\node[box=green!8, text width=4.9cm, anchor=west] (p2) at (8.55,0.05) {\textbf{P2} \; Real-ESRGAN $\uparrow s$ \; {\scriptsize(general SR)}};
-\node[box=green!8, text width=4.9cm, anchor=west] (p3) at (8.55,-1.35) {\textbf{P3} \; bicubic $\uparrow s$ $\rightarrow$ low-threshold face candidates $\rightarrow$ align with the detector's 5 landmarks $\rightarrow$ GFPGAN / CodeFormer ($w$) / DifFace $\rightarrow$ paste back};
-% detector
-\node[box=orange!15, text width=2.3cm, minimum height=3.9cm] (det) at (15.0,0.35) {\textbf{Frozen detector $F$}\\[2pt] RetinaFace-R50\\ SCRFD-10GF\\[3pt] \scriptsize native resolution,\\ no internal upscaling,\\ fixed thresholds};
-% outputs
-\node[box=red!8, text width=3.3cm, anchor=west] (m1) at (16.75,1.9) {\textbf{Detection accuracy}\\ AP@0.5/0.75 per face-size bin, recall at fixed FPPI};
-\node[box=red!8, text width=3.3cm, anchor=west] (m2) at (16.75,0.68) {\textbf{False-detection audit}\\ hallucination rate, face-free negative controls};
-\node[box=red!8, text width=3.3cm, anchor=west] (m3) at (16.75,-0.55) {\textbf{Quality and cost}\\ PSNR/SSIM/LPIPS, NIQE, latency};
-\node[box=purple!8, text width=3.3cm, anchor=west] (m4) at (16.75,-2.0) {\textbf{Analysis}\\ bootstrap CIs, resolution vs.\ detail, restore-or-not guidance};
-% arrows
-\draw[arr] (src) -- (gen);
-\draw[arr] (gen.east) -| ($(xd.north)+(0,0)$);
-\draw[arr] (real.east) -- ++(1.2,0) |- ($(xd.west)+(0,-0.25)$);
-\draw[darr] (xd.south) -- (ll.north);
-\coordinate (split) at (7.95,0);
-\draw[thick, draw=black!75] (xd.east) -- (split);
-\foreach \p in {p0,p1,p2,p3} { \draw[arr] (split) |- (\p.west); }
-\draw[darr] (ll.east) -| ($(split)+(0,-0.6)$);
-\foreach \p in {p0,p1,p2,p3} { \draw[arr] (\p.east) -- (\p.east -| det.west); }
-\draw[arr] (det.east |- m1.west) -- (m1.west);
-\draw[arr] (det.east |- m2.west) -- (m2.west);
-\draw[arr] (det.east |- m3.west) -- (m3.west);
-\draw[arr] (m1.east) -- ++(0.25,0) |- (m4.east);
-\draw[thick, draw=black!75] (m2.east) -- ++(0.25,0);
-\draw[thick, draw=black!75] (m3.east) -- ++(0.25,0);
+% (a) P3
+\node[font=\small\bfseries, anchor=west] at (-1.1,1.05) {(a) Face restoration arm P3};
+\node[box=2.0cm] (a1) at (0,0) {P1 image\\ \scriptsize bicubic $\uparrow s$};
+\node[box=2.4cm, right=0.55cm of a1] (a2) {Detector $F$, score $\geq 0.05$\\ \scriptsize candidates + 5 landmarks};
+\node[box=2.4cm, right=0.55cm of a2] (a3) {Similarity warp to\\ \scriptsize $512{\times}512$ face template};
+\node[box=3.1cm, right=0.55cm of a3, fill=tintC] (a4) {Restorer $R$\\ \scriptsize GFPGAN v1.4, CodeFormer ($w$),\\ \scriptsize or DifFace};
+\node[box=2.3cm, right=0.55cm of a4] (a5) {Inverse warp,\\ \scriptsize soft-mask paste-back};
+\node[box=2.3cm, right=0.55cm of a5, fill=tintB] (a6) {Detector $F$ on full\\ \scriptsize image, frozen $\tau$};
+\foreach \u/\v in {a1/a2,a2/a3,a3/a4,a4/a5,a5/a6} \draw[arr] (\u) -- (\v);
+% (b) audit
+\node[font=\small\bfseries, anchor=west] at (-1.1,-1.35) {(b) False-detection audit};
+\node[box=2.0cm] (b1) at (0,-2.55) {Restored\\ candidate $c$};
+\node[dec, right=0.55cm of b1] (b2) {IoU $\geq 0.3$ with\\ any annotated\\ face?};
+\node[outc, right=0.75cm of b2, text width=2.0cm] (b3) {face candidate\\ \normalfont\scriptsize scored in AP};
+\node[dec, below=0.45cm of b2] (b4) {$s_R(c) \geq \tau$?};
+\node[outc, right=0.75cm of b4, text width=2.0cm, fill=tintD] (b5) {hallucination\\ \normalfont\scriptsize counted in $H$};
+\node[outc, left=0.55cm of b4, text width=1.6cm] (b6) {rejected\\ \normalfont\scriptsize background};
+\draw[arr] (b1) -- (b2);
+\draw[arr] (b2) -- node[lab]{yes} (b3);
+\draw[arr] (b2) -- node[lab]{no} (b4);
+\draw[arr] (b4) -- node[lab]{yes} (b5);
+\draw[arr] (b4) -- node[lab]{no} (b6);
+% negative control
+\node[box=2.3cm] (n1) at (10.6,-2.55) {Face-free patches\\ \scriptsize (negative control)};
+\node[box=2.3cm, right=0.55cm of n1, fill=tintC] (n2) {Same warp, restorer\\ \scriptsize and paste-back as P3};
+\node[dec, right=0.55cm of n2] (n3) {detected at\\ $\tau$?};
+\node[outc, below=0.45cm of n3, text width=2.0cm, fill=tintD] (n4) {control hit\\ \normalfont\scriptsize counted in hit rate};
+\draw[arr] (n1) -- (n2); \draw[arr] (n2) -- (n3); \draw[arr] (n3) -- node[lab]{yes} (n4);
 \end{tikzpicture}}
-\caption{Proposed evaluation pipeline. Synthetic (WIDER FACE) and real (DARK FACE, ChokePoint) degraded images pass through four pre-processing pipelines before the same frozen detector. The bicubic arm P1 isolates the effect of resolution; the audit measures false detections created by restoration.}
-\label{fig:pipeline}
+\caption{Decision flows of the face restoration arm and of the false-detection audit. (a) Only regions that the detector already considers possible faces are restored, using the detector's own landmarks. (b) A restored candidate that overlaps no annotated face (ignored faces included) but crosses the frozen threshold $\tau$ counts as a hallucination; face-free patches run through the same chain give a second, annotation-free estimate.}
+\label{fig:p3}
 \end{figure*}
 
-\section{Proposed Solution}
-Our solution is an evaluation framework rather than a new network (Fig.~\ref{fig:pipeline}). All pipelines share the same detectors and evaluation code, so differences can only come from pre-processing.
-
-\subsection{CCTV-Style Degradation Generator}
-For WIDER FACE we simulate the main factors seen in CCTV footage. Each condition first downscales the image by $s\in\{2,4\}$ (area interpolation) to mimic distance and then applies one of: Gaussian optical blur, linear motion blur, Poisson--Gaussian sensor noise in linear light, a real H.264 encode and decode with \texttt{libx264} at a high CRF, low exposure with added sensor noise, or a mild compound of all of these. This gives 14 conditions. Parameters are drawn per image from fixed ranges with a seed derived from the image ID, and every value is logged, so any degraded image can be recreated exactly. Ranges were checked visually before any experiment.
-
-\subsection{Restoration Pipelines}
-P0 runs the detector directly on the degraded image and maps the boxes back by $s$. P1 upscales with bicubic interpolation; it is the resolution control. P2 uses Real-ESRGAN~\cite{wang2021realesrgan} at the same scale. P3 applies face restoration only where it makes sense: the detector is run on the P1 image at a low score threshold (0.05) to find face candidates, each candidate is aligned using the detector's own five landmarks, restored with GFPGAN v1.4~\cite{wang2021gfpgan} or CodeFormer~\cite{zhou2022codeformer} at $w\in\{0.2,0.5,0.8\}$, and pasted back before the final detection. We deliberately avoid the face detector bundled with these restoration tools, because it would add a second detector to the comparison. DifFace~\cite{yue2024difface} is run on a small subset because of its cost on free GPUs. For low-light images, Zero-DCE~\cite{guo2020zerodce} is added as an enhancement arm.
-
-\subsection{Detectors and Fair Input Handling}
-We use RetinaFace-R50~\cite{deng2020retinaface} and SCRFD-10GF~\cite{guo2022scrfd} with public pretrained weights and no fine-tuning. Both run at the image's own resolution (long side capped at 1024\,px for every arm), and neither is allowed to resize the input internally. Without this rule a detector could silently upscale the P0 image and hide the very effect we want to measure.
-
 \subsection{Evaluation Protocol}
-We report AP at IoU 0.5 and 0.75, with WIDER-style ignored faces handled as ``don't care''. Results are split by the face height after degradation into $<\!8$, 8--16, 16--32 and $\geq\!32$\,px. We also report recall at a fixed number of false positives per image, with the threshold chosen on a validation split and then frozen for the test split. For RQ4 we define the hallucination rate as
+\label{sec:audit}
+We report AP at IoU 0.5 and 0.75, treating WIDER-style ignored faces as ``don't care'', and split the results by face height after degradation into $<\!8$, 8--16, 16--32 and $\geq\!32$\,px. We also report recall at a fixed number of false positives per image; the threshold $\tau$ is chosen on the validation split and then used unchanged on the test split. For RQ4 (Fig.~\ref{fig:p3}b), let $\mathcal{C}_{\text{bg}}$ be the restored candidates whose IoU with every annotated face, ignored faces included, is below 0.3. The hallucination rate is
 \begin{equation}
-H = \frac{\left|\{\,c \in \mathcal{C}_{\text{bg}} : s_R(c) \geq \tau \,\}\right|}{|\mathcal{C}_{\text{bg}}|},
+\boxed{\;H = \frac{\left|\{\,c \in \mathcal{C}_{\text{bg}} : s_R(c) \geq \tau \,\}\right|}{|\mathcal{C}_{\text{bg}}|},\;}
+\label{eq:halluc}
 \end{equation}
-where $\mathcal{C}_{\text{bg}}$ is the set of restored candidate regions that do not overlap any annotated face, $s_R(c)$ is the detector score after restoration and $\tau$ is the frozen operating threshold. We also push face-free image patches through P3 as a negative control. PSNR, SSIM and LPIPS (WIDER FACE) and NIQE (real data) are used for RQ5. All differences between pipelines are given with paired bootstrap 95\% confidence intervals over images (1,000 resamples), and run time is measured per image on the Colab GPU. The full protocol, including all thresholds, is written down and frozen after a 50-image pilot and before any test image is evaluated.
+where $s_R(c)$ is the detector score after restoration. PSNR, SSIM and LPIPS (WIDER FACE) and NIQE (real data) are used for RQ5, together with run time per image on the Colab GPU. Differences between arms are given with paired bootstrap 95\% confidence intervals over images (1,000 resamples). The protocol, including every threshold, is frozen after a 50-image pilot and before any test image is evaluated.
 
 \section{Datasets}
-We use only datasets that can be downloaded without an access request, so that the whole study can be reproduced (Table~\ref{tab:data}). WIDER FACE~\cite{yang2016wider} gives clean, fully annotated images on which we control the degradation. We draw 800 validation images with 1--60 valid faces each, stratified into four bins of median face height, and split them 200/600 into validation and test with a fixed seed. DARK FACE, released with the UG2+ benchmark~\cite{yang2020ug2}, gives real night-time images with face boxes; we use 600 images (150/450). ChokePoint~\cite{wong2011chokepoint} contains real video from cameras above building portals and provides eye positions but no face boxes. For about 500 frames we derive boxes from the eye positions with a fixed rule and correct every box by hand, re-checking 10\%; splits are made by video sequence.
+We use only data that can be downloaded without an access request, so that the study can be repeated by anyone (Table~\ref{tab:data}). WIDER FACE~\cite{yang2016wider} gives clean, fully annotated images whose degradation we control. We draw 800 validation images with 1--60 valid faces each, stratified into four bins of median face height, and split them 200/600 into validation and test with a fixed seed. DARK FACE, released with the UG2+ benchmark~\cite{yang2020ug2}, gives real night-time images with face boxes; we use 600 of them (150/450). ChokePoint~\cite{wong2011chokepoint} contains real video from cameras above building portals and provides eye positions but no face boxes. For about 500 frames we derive a box from the eye positions with a fixed rule and correct every box by hand, re-checking 10\% to report agreement; the split is made by video sequence so that no scene appears in both parts.
 
-UCCS~\cite{gunther2017ucccs} needs an access agreement and CVBL-CCTV-Face~\cite{das2026cvblcctv} targets enhancement and recognition; both can be added later with mentor approval. No images or identities are redistributed: we release only code, configuration files, our ChokePoint box annotations and aggregate results, and each dataset is used under its own terms.
+UCCS~\cite{gunther2017ucccs} needs an access agreement, and CVBL-CCTV-Face~\cite{das2026cvblcctv} was built for enhancement and recognition; either can be added later with the supervisor's approval. No images or identities are redistributed: we release code, configuration files, our ChokePoint box annotations and aggregate results only, and each dataset is used under its own terms.
 
 \begin{table}[!t]
 \caption{Datasets used for the experiments.}
@@ -222,32 +317,39 @@ ChokePoint~\cite{wong2011chokepoint} & $\sim$100 / 400 & Real CCTV video; our ha
 \end{table}
 
 \section{Plan of Work and Timeline}
-The project runs for six weeks from 7 December 2026 on free Google Colab, with resumable jobs and all code, configurations and logs in the public repository (Table~\ref{tab:plan}). The Week-1 code (evaluation, degradation generator, detector wrappers and unit tests) is already written, and the clean-image baseline is being run; if either detector scores below 0.75 AP@0.5 on clean images, we will fix the evaluation before moving on.
+The project runs for six weeks from 7 December 2026 (Fig.~\ref{fig:gantt}). All jobs run on free Google Colab, are resumable, and write their results to Google Drive; code, configurations and logs are kept in the public repository. The Week~1 code (evaluation, degradation generator, detector wrappers and unit tests) is written and the clean-image baseline is being run. If either detector scores below 0.75 AP@0.5 on clean images, the evaluation is fixed before anything else.
 
-\begin{table}[!t]
-\caption{Work plan (2026--2027).}
-\label{tab:plan}
+\begin{figure}[!t]
 \centering
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{L{0.25\columnwidth}L{0.69\columnwidth}}
-\toprule
-Week & Tasks \\
-\midrule
-W1: 7--13 Dec & Proposal; data; clean baselines; generator review \\
-W2: 14--20 Dec & Restorers; ChokePoint boxes; 50-image pilot; freeze protocol \\
-W3: 21--27 Dec & WIDER FACE: 14 conditions $\times$ pipelines $\times$ 2 detectors \\
-W4: 28 Dec--3 Jan & DARK FACE, ChokePoint; false-detection audit; latency \\
-W5: 4--10 Jan & Analysis: CIs, size bins, decomposition, IQA correlation, failures \\
-W6: 11--17 Jan & Manuscript, review, arXiv preprint and submission \\
-\bottomrule
-\end{tabular}
-\end{table}
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize, x=1.05cm, y=0.42cm]
+\def\tasks{{"Proposal, data, clean baselines","Degradation generator check","Restoration arms (P2, P3, LL)","ChokePoint boxes","Pilot (50 images), freeze protocol","WIDER FACE runs","DARK FACE and ChokePoint runs","False-detection audit, latency","Analysis and figures","Manuscript and submission"}}
+% grid
+\foreach \w/\d in {0/{W1\\7 Dec},1/{W2\\14 Dec},2/{W3\\21 Dec},3/{W4\\28 Dec},4/{W5\\4 Jan},5/{W6\\11 Jan}} {
+  \draw[black!15] (\w,0.6) -- (\w,-9.6);
+  \node[align=center, anchor=south] at (\w+0.5,0.6) {\d};
+}
+\draw[black!15] (6,0.6) -- (6,-9.6);
+\draw[black!60] (0,0.6) -- (6,0.6);
+% bars: row, start, end
+\foreach \r/\s/\e in {0/0/1, 1/0/1, 2/1/2, 3/1/2.6, 4/1.5/2, 5/2/3, 6/3/4, 7/3/4, 8/4/5, 9/4.5/6} {
+  \node[anchor=east] at (-0.1,-\r) {\pgfmathparse{\tasks[\r]}\pgfmathresult};
+  \fill[black!45] (\s,-\r-0.28) rectangle (\e,-\r+0.28);
+}
+% milestones
+\fill[black] (2,-4) ++(0,0.3) -- ++(0.13,-0.3) -- ++(-0.13,-0.3) -- ++(-0.13,0.3) -- cycle;
+\node[anchor=west] at (2.12,-4) {protocol frozen};
+\fill[black] (6,-9) ++(0,0.3) -- ++(0.13,-0.3) -- ++(-0.13,-0.3) -- ++(-0.13,0.3) -- cycle;
+\node[anchor=north east] at (6,-9.35) {submission, 17--20 Jan};
+\end{tikzpicture}}
+\caption{Work plan for 7 December 2026 to 17 January 2027. Diamonds mark the protocol freeze (no test image is scored before it) and the submission.}
+\label{fig:gantt}
+\end{figure}
 
-\textbf{Risks.} Limited free GPU time is handled with subsets, cached restorations and resumable jobs. A restore-or-not rule (candidate size, score, blur) is tested only if results are mixed.
+\textit{Risks.} Free GPU time is limited, so we use subsets, cache restored images and make every job resumable. Hand-correcting ChokePoint boxes is slow, which is why that set is kept to about 500 frames. A simple restore-or-not rule (candidate size, score and blur) will be tested only if the main results turn out mixed.
 
 \section{Expected Outcomes}
-We expect a clear, confidence-bounded answer to whether off-the-shelf restoration helps, keeps or hurts face detection per degradation and face size, the share of any gain due to resolution alone, the false-detection cost of face priors, and public, reproducible code. A negative or mixed result is a valid outcome and will be reported as such.
+At the end of the project we expect to have a confidence-bounded answer to whether off-the-shelf restoration helps, keeps or hurts face detection for each degradation and face size, the share of any gain that resolution alone explains, the false-detection cost of face-prior restorers, and public code that reproduces every number. A negative or mixed answer is a valid result of this study and will be reported as such.
 
 {\small
 \bibliographystyle{IEEEtran}
