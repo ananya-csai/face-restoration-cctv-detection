@@ -1,0 +1,18 @@
+# Initial dependency list. Exact versions are pinned after the first
+# successful Colab run and recorded in DECISIONS.md.
+numpy
+opencv-python
+pillow
+pyyaml
+pandas
+scipy
+tqdm
+matplotlib
+scikit-image
+lpips
+insightface
+onnxruntime-gpu
+basicsr
+facexlib
+realesrgan
+gfpgan

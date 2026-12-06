@@ -1,0 +1,8 @@
+# Copy to configs/paths.yaml (git-ignored values are fine here; no secrets).
+drive_root: /content/drive/MyDrive/cvbl_face_restoration
+datasets:
+  wider_face: ${drive_root}/datasets/WIDER_FACE
+  ufdd: ${drive_root}/datasets/UFDD
+  dark_face: ${drive_root}/datasets/DARK_FACE
+weights_dir: ${drive_root}/weights
+outputs_dir: ${drive_root}/outputs
