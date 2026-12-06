@@ -18,18 +18,24 @@ def code(s):
 BOOT = code(r'''
 # Setup: mount Drive, get the latest code. Run this first in every session.
 import base64, os, subprocess, sys
-from google.colab import drive, userdata
+from google.colab import drive
 drive.mount('/content/drive')
 
 REPO = 'ananya-csai/face-restoration-cctv-detection'
 REPO_DIR = '/content/face-restoration-cctv-detection'
-auth = base64.b64encode(f"x-access-token:{userdata.get('GITHUB_TOKEN')}".encode()).decode()
-git = ['git', '-c', f'http.extraheader=AUTHORIZATION: basic {auth}']
+git = ['git']
+try:  # token only needed if the repo is ever made private again
+    from google.colab import userdata
+    tok = userdata.get('GITHUB_TOKEN')
+    auth = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
+    git += ['-c', f'http.extraheader=AUTHORIZATION: basic {auth}']
+except Exception:
+    pass
 if os.path.isdir(REPO_DIR):
     r = subprocess.run(git + ['-C', REPO_DIR, 'pull', '--ff-only'], capture_output=True, text=True)
 else:
     r = subprocess.run(git + ['clone', f'https://github.com/{REPO}.git', REPO_DIR], capture_output=True, text=True)
-print('code updated' if r.returncode == 0 else 'GIT FAILED - check the GITHUB_TOKEN secret and its notebook access')
+print('code updated' if r.returncode == 0 else 'GIT FAILED:\n' + r.stderr)
 os.chdir(REPO_DIR)
 sys.path.insert(0, f'{REPO_DIR}/src')
 print(subprocess.run(['git', 'log', '-1', '--format=%h %s'], capture_output=True, text=True).stdout)
