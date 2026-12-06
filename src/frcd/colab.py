@@ -20,8 +20,9 @@ WIDER_FILES = {  # Hugging Face mirror of the official WIDER FACE release
     "split_zip": "data/wider_face_split.zip",
 }
 DARKFACE_GDRIVE_ID = "10W3TDvEAlZfEt88hMxoEuRULr42bIV7s"  # train/val images + labels (dataset page)
-CHOKEPOINT_URL = "https://zenodo.org/records/815657/files/{name}?download=1"
-CHOKEPOINT_FILES = ["groundtruth.tar.xz", "README.txt", "P1E_S1.tar.xz", "P2E_S1.tar.xz"]
+CHOKEPOINT_API = "https://zenodo.org/api/records/815657"
+# File names are read from Zenodo at run time; these are prefixes to match.
+CHOKEPOINT_WANT = ["readme", "groundtruth", "p1e_s1", "p2e_s1"]
 BUFFALO_L_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
 
 
@@ -73,10 +74,43 @@ def download_darkface(root: Path = DRIVE) -> Path:
     return dest
 
 
-def download_chokepoint(root: Path = DRIVE, files=CHOKEPOINT_FILES) -> Path:
+def chokepoint_file_list() -> list[dict]:
+    """Ask Zenodo for the real file names and download links of record 815657."""
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(CHOKEPOINT_API, timeout=60) as r:
+        rec = json.load(r)
+    files = rec.get("files", [])
+    if isinstance(files, dict):  # newer API shape: {"entries": {...}}
+        files = list(files.get("entries", {}).values())
+    out = []
+    for f in files:
+        key = f.get("key") or f.get("filename")
+        links = f.get("links", {})
+        url = links.get("self") or links.get("content") or links.get("download")
+        if not url or url.rstrip("/").endswith(key or ""):
+            url = f"https://zenodo.org/records/815657/files/{key}?download=1"
+        out.append({"key": key, "size": f.get("size"), "url": url})
+    return out
+
+
+def pick_chokepoint(files: list[dict], want=CHOKEPOINT_WANT) -> list[dict]:
+    """Keep files whose name starts with one of the wanted prefixes (case-insensitive)."""
+    return [f for f in files if any(f["key"].lower().startswith(w) for w in want)]
+
+
+def download_chokepoint(root: Path = DRIVE, want=CHOKEPOINT_WANT) -> Path:
     out = root / "datasets" / "chokepoint"
-    for name in files:
-        _wget(CHOKEPOINT_URL.format(name=name), out / name)
+    files = chokepoint_file_list()
+    print("Zenodo files:", ", ".join(f"{f['key']} ({(f['size'] or 0) / 1e6:.0f} MB)" for f in files))
+    chosen = pick_chokepoint(files, want)
+    if not chosen:
+        print("No file matched", want, "- send this list to Claude.")
+        return out
+    for f in chosen:
+        print("downloading", f["key"])
+        _wget(f["url"], out / f["key"])
     return out
 
 

@@ -109,7 +109,10 @@ colab.download_darkface()
 # ChokePoint: ground truth + sequences P1E_S1 and P2E_S1 (~1 GB). Needed in Week 2.
 DOWNLOAD_CHOKEPOINT = True
 if DOWNLOAD_CHOKEPOINT:
-    colab.download_chokepoint()
+    try:
+        colab.download_chokepoint()
+    except Exception as e:  # not needed until Week 2, so do not stop the notebook
+        print('ChokePoint download failed - send this to Claude:', repr(e))
 '''),
     code(r'''
 # RetinaFace weights (downloaded by facexlib into Drive/weights/facexlib)

@@ -190,3 +190,11 @@ def test_scrfd_canvas_and_box_mapping():
     big = np.zeros((1500, 2000, 3), np.uint8)          # capped to 1024 long side
     dets, _ = d.detect(big, 0.02)
     np.testing.assert_allclose(dets[0, :4], np.array([10, 10, 50, 50]) * 2000 / 1024, rtol=1e-6)
+
+
+def test_pick_chokepoint_prefixes():
+    from frcd.colab import pick_chokepoint
+    files = [{"key": k, "size": 1, "url": "u"} for k in
+             ["README.txt", "groundtruth.zip", "P1E_S1.tar.xz", "P1E_S2.tar.xz", "P2E_S1.tar.xz", "P1L_S1.tar.xz"]]
+    got = [f["key"] for f in pick_chokepoint(files)]
+    assert got == ["README.txt", "groundtruth.zip", "P1E_S1.tar.xz", "P2E_S1.tar.xz"]
