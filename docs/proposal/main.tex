@@ -29,13 +29,14 @@
 
 \begin{document}
 
-\title{Effectiveness of Facial Restoration Techniques for Facial Detection in CCTV Images\\
-\large Project Proposal
+\title{Bigger, Sharper, or Fake?\\ A Controlled Study of Face Restoration as a\\ Plug-in for Surveillance Face Detection\\[2pt]
+\large Research Proposal
+\thanks{Research proposal for the assigned topic ``Effectiveness of facial restoration techniques for facial detection in CCTV images''.}
 \thanks{$^{\ast}$Research intern at the Computer Vision and Biometrics Lab (CVBL), Indian Institute of Information Technology Allahabad.}}
 
 \author{Ananya Shukla$^{\ast}$\\
 Department of Computer Science and Engineering, Manipal University Jaipur, India\\
-{\tt\small ananyashukla.0777@gmail.com}\\[4pt]
+{\tt\small ananya.2427030029@muj.manipal.edu}\\[4pt]
 \normalsize Supervisor: Dr.\ Shiv Ram Dubey, Indian Institute of Information Technology Allahabad, India\\
 {\tt\small srdubey@iiita.ac.in}
 }
@@ -55,7 +56,7 @@ Face detection, blind face restoration, super-resolution, CCTV, surveillance, im
 \section{Introduction}
 A CCTV camera is usually mounted high and far from the people it records, it has a small sensor, and its video is compressed hard before it is stored. The faces it captures are therefore often only a few pixels tall and are further spoiled by blur, sensor noise, H.264 artefacts and poor light. Face detection is the first stage of any system that uses these faces, so a face that is missed here is lost for every later stage. Detectors such as RetinaFace~\cite{deng2020retinaface} and SCRFD~\cite{guo2022scrfd} work well on WIDER FACE~\cite{yang2016wider}, but their accuracy falls quickly for tiny faces~\cite{hu2017tiny} and under common corruptions~\cite{dooley2022robustness}, and in real surveillance data~\cite{gunther2017ucccs,das2026cvblcctv} these conditions are normal rather than rare.
 
-Face super-resolution and blind face restoration have improved a great deal in the same period~\cite{jiang2023fsrsurvey,li2025frsurvey}, so it is tempting to put a restorer in front of the detector. There are three reasons to be careful. First, restorers are trained to make images look good, and how good an image looks is not the same as how faithful it is~\cite{blau2018perception}; nothing guarantees that the detector benefits. Second, most restorers also upscale, and detectors struggle mainly with small faces, so part of any gain may come from enlarging the image rather than from restored detail. Third, a face prior can create face-like structure in a background region. For low-resolution recognition, generative restoration has recently been reported to inflate false alarms~\cite{apartsin2026manufactured}; for detection, the same effect would appear as false positives.
+Face super-resolution and blind face restoration have improved a great deal in the same period~\cite{jiang2023fsrsurvey,li2025frsurvey}, so it is tempting to put a restorer in front of the detector. There are three reasons to be careful. First, restorers are trained to make images look good, and how good an image looks is not the same as how faithful it is~\cite{blau2018perception}; nothing guarantees that the detector benefits. Second, most restorers also upscale, and detectors struggle mainly with small faces, so part of any gain may come from enlarging the image rather than from restored detail. Third, a face prior can create face-like structure in a background region. Face super-resolution is already known to change identity and add artefacts that hurt recognisability~\cite{chen2024fsrqa}; for detection, the matching risk is a face drawn where none exists, which would appear as a false positive. A large benchmark of enhancement in poor visibility also found that enhancement does not always help the detector that follows it~\cite{yang2020ug2}.
 
 Whether restoration helps a later vision task has been asked before, for super-resolution~\cite{dai2016srhelpful}, dehazing~\cite{pei2018haze} and denoising~\cite{liu2018denoising}, and work on tiny faces usually trains the restoration network together with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface}. What we did not find in our search (Section~\ref{sec:search}) is a controlled measurement of what an \emph{off-the-shelf} restorer does to a \emph{fixed} face detector on CCTV-like images, with the resolution effect separated out and with false detections counted. Fig.~\ref{fig:pipeline} outlines the study we propose to fill this gap, and the questions it answers are listed below.
 
@@ -157,7 +158,7 @@ Zero-DCE~\cite{guo2020zerodce} enhances low-light images without paired data, an
 
 \subsection{Does Restoration Help a Later Task?}
 \label{sec:search}
-Table~\ref{tab:related} places the closest work. Methods that train restoration with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface,haris2021taskdriven} show that task-aware restoration can help, but they do not tell a practitioner what happens when an existing restorer is put in front of an existing detector. Studies of off-the-shelf restoration as pre-processing look at other tasks~\cite{dai2016srhelpful,pei2018haze} or at low light only~\cite{liu2021lowlightbench}, and the false alarms reported for recognition~\cite{apartsin2026manufactured} motivate our audit. Claims of the form ``no study does X'' are only as good as the search behind them: we searched Semantic Scholar and OpenAlex records through Consensus and the open web on 6 December 2026, screened on title and abstract, and checked every cited record on its official page. The search was done by one person and is not a full systematic review, so the gap above refers to the works we found.
+Table~\ref{tab:related} places the closest work. Methods that train restoration with the detector~\cite{bai2018tinyfacegan,zhang2020mtgan,wang2023efficientsrface,haris2021taskdriven} show that task-aware restoration can help, but they do not tell a practitioner what happens when an existing restorer is put in front of an existing detector. Studies of off-the-shelf restoration as pre-processing look at other tasks~\cite{dai2016srhelpful,pei2018haze} or at low light only~\cite{liu2021lowlightbench}, and the identity changes and artefacts reported for face super-resolution~\cite{chen2024fsrqa} motivate our audit. Claims of the form ``no study does X'' are only as good as the search behind them: we searched Semantic Scholar and OpenAlex records through Consensus and the open web on 6 December 2026, screened on title and abstract, and checked every cited record on its official page. The search was done by one person and is not a full systematic review, so the gap above refers to the works we found.
 
 \begin{table}[!t]
 \caption{Positioning against the closest work. ``Off-the-shelf'' means a pretrained restorer used unchanged before an unchanged downstream model.}
@@ -177,7 +178,8 @@ Work & Task & Degradation & Off-the-shelf & Face det. \\
 \cite{liu2018denoising} & high-level vision & noise & \xmark & \xmark \\
 \cite{wang2021hlaface} & face detection & low light & \xmark & \cmark \\
 \cite{liu2021lowlightbench} & enhancement + tasks & low light & \cmark & \cmark \\
-\cite{apartsin2026manufactured} & face recognition & low resolution & \cmark & \xmark \\
+\cite{yang2020ug2} & object, face detection & haze, rain, low light & \cmark & \cmark \\
+\cite{chen2024fsrqa} & FSR quality (identity) & low resolution & \cmark & \xmark \\
 \midrule
 This work & face detection & 14 CCTV-style + real & \cmark & \cmark \\
 \bottomrule

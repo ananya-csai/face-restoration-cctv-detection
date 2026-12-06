@@ -38,12 +38,12 @@ Numbers 1–31 match `literature_matrix.csv`.
 27. D. Dai, Y. Wang, Y. Chen, L. Van Gool. Is Image Super-resolution Helpful for Other Vision Tasks? WACV 2016. doi:10.1109/WACV.2016.7477613
 28. Y. Blau, T. Michaeli. The Perception-Distortion Tradeoff. CVPR 2018, pp. 6228–6237.
 29. M. Das, A. K. Yadav, S. R. Dubey, S. K. Singh. CVBL-CCTV-Face Dataset for Real-World Face Enhancement and Recognition in Surveillance. IEEE CVMI 2026 (accepted, as stated in the paper). https://arxiv.org/abs/2610.36781
-30. A. Apartsin, Y. Aperstein. Manufactured Matches: Generative Face Restoration Inflates False Alarms in Open-Set Low-Resolution Recognition. arXiv preprint, Dec 2026. https://arxiv.org/abs/2612.01644
+30. (Removed 6 Dec 2026, see below.) Replaced in the proposal by W. Chen, W. Lin, X. Xu, L. Lin, T. Zhao. Face Super-Resolution Quality Assessment Based on Identity and Recognizability. IEEE TBIOM 6(3), pp. 364–373, 2024. doi:10.1109/TBIOM.2024.3389982
 31. Y. Wong, S. Chen, S. Mau, C. Sanderson, B. C. Lovell. Patch-based Probabilistic Image Quality Assessment for Face Selection and Improved Video-based Face Recognition (ChokePoint). CVPR Workshops 2011. doi:10.1109/CVPRW.2011.5981881
 
 ## Supporting papers (verified)
 
-32. W. Yang, Y. Yuan, W. Ren, J. Liu, W. J. Scheirer, Z. Wang, et al. Advancing Image Understanding in Poor Visibility Environments: A Collective Benchmark Study. IEEE TIP, 2020. https://arxiv.org/abs/1904.04474
+32. W. Yang, Y. Yuan, W. Ren, J. Liu, W. J. Scheirer, Z. Wang, et al. Advancing Image Understanding in Poor Visibility Environments: A Collective Benchmark Study. IEEE TIP 29, pp. 5737–5752, 2020. https://arxiv.org/abs/1904.04474
 33. Z. Cui, G.-J. Qi, L. Gu, S. You, Z. Zhang, T. Harada. Multitask AET with Orthogonal Tangent Regularity for Dark Object Detection. ICCV 2021, pp. 2553–2562.
 34. Y. Jiang, W. Sun, Y. Zhou, X. Zhu, Y. Cao, J. Jia, Y. Li, S. Wu, D. Zhu, X. Min, G. Zhai. Surveillance Facial Image Quality Assessment: A Multi-dimensional Dataset and Lightweight Model. IEEE TCSVT, 2026. doi:10.1109/TCSVT.2026.3662100
 35. W. Chen, W. Lin, X. Xu, L. Lin, T. Zhao. Face Super-Resolution Quality Assessment Based on Identity and Recognizability. IEEE TBIOM 6(3), pp. 364–373, 2024.
@@ -52,3 +52,5 @@ Numbers 1–31 match `literature_matrix.csv`.
 ## Removed (not verified on an official page)
 
 Massoli et al. (IVC 2020), Babaeichamazketi (2026 thesis), Nisa et al. (IEEE Access 2026 review), Norman & Farid (venue only inferred), SCGAN, R2RNet, the facial-deblurring survey and the Wang et al. face restoration survey. They are kept out of the paper unless checked first.
+
+Apartsin and Aperstein (arXiv:2612.01644) was removed on 6 December 2026: the arXiv listing has no venue and describes itself as a draft generated from project findings, so it is not suitable as a citation for the paper.
