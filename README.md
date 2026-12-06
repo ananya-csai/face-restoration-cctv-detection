@@ -10,8 +10,8 @@ face recognition) in degraded CCTV-style images.
 > Ananya Shukla — winter research internship, Computer Vision and Biometrics
 > Lab (CVBL), IIIT Allahabad
 
-**Status:** Stage 2 (literature review) complete; research direction awaiting
-approval. No experiments have been run yet, and no results are reported here.
+**Status:** Stage 2 complete; direction approved (6 Dec 2026); protocol v0.2 in
+`DECISIONS.md`. No experiments have been run yet, and no results are reported here.
 
 ---
 
@@ -41,6 +41,10 @@ Hypotheses and every frozen protocol choice live in [`DECISIONS.md`](DECISIONS.m
 Detectors: RetinaFace and SCRFD (pretrained). Low-light conditions add a
 Zero-DCE enhancer arm.
 
+Data (public, no application needed): WIDER FACE val with our CCTV-style
+degradation generator, DARK FACE, and ChokePoint frames with our own face boxes.
+See [`docs/data/datasets.md`](docs/data/datasets.md).
+
 ## Repository layout
 
 ```
@@ -67,10 +71,8 @@ Drive, never in this repository.
 
 ## Data and ethics
 
-- WIDER FACE is used under its non-commercial licence; images are not
-  redistributed here.
-- CVBL-CCTV-Face (if used) is accessed under the lab's licence agreement. No
-  face images from it are published in this repository.
+- WIDER FACE, DARK FACE and ChokePoint are used for non-commercial research;
+  no images (original, degraded or restored) are redistributed here.
 - Only code, configuration, manifests and aggregate results are committed.
 
 ## Literature
