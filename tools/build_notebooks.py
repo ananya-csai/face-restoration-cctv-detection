@@ -163,11 +163,11 @@ NB["02_clean_baseline.ipynb"] = [
    and compares RetinaFace with its published numbers. This is the check that
    the detector wrapper is correct. **This is the gate.**
 3. Scores the 200-image **validation** part of our subset with **our** protocol
-   (all valid faces, size bins). These numbers are *not* comparable with
+   (faces in the official Hard list, size bins; DECISIONS v0.3). These numbers are *not* comparable with
    published WIDER numbers (see `docs/evaluation_protocol.md`). The 600 test
    images are not scored here.
 
-No restoration is used. Outputs (Drive `outputs/`): `manifests/wider_subset_v1.csv`,
+No restoration is used. Outputs (Drive `outputs/`): `manifests/wider_subset_v2.csv`,
 `wider_val_full/*.jsonl`, `baseline_clean/official_check.csv`,
 `baseline_clean/baseline_clean_val.csv`.
 """),
@@ -180,9 +180,14 @@ from frcd import colab, datasets, detectors, evaluate, runlog, wider_official
 dirs = colab.drive_dirs()
 W = colab.wider_local()
 recs = datasets.load_wider_annotations(W['gt_txt'])
+# DECISIONS v0.3 rule 1: faces outside the official Hard list (almost all < 10 px) are ignored
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+info = datasets.apply_wider_keep(recs, gt_off, 'hard')
+print(info)
+assert info['kept_faces_matched'] >= 0.999 * info['kept_faces_in_list'], 'keep-list matching failed - send Claude this output'
 GT = {r['image_id']: r for r in recs}
 
-man = dirs['outputs'] / 'manifests' / 'wider_subset_v1.csv'
+man = dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv'
 if man.exists():
     sub = pd.read_csv(man)
     print('loaded existing subset manifest')
@@ -223,7 +228,6 @@ for name in DETECTORS:
 '''),
     code(r'''
 # Step 2 (THE GATE): official WIDER protocol vs published numbers
-gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
 PUBLISHED_VGA_SCRFD = (95.40, 94.01, 82.80)  # SCRFD_10G_KPS, insightface README, VGA input: NOT our setting
 rows = []
 for name in DETECTORS:
@@ -309,7 +313,7 @@ from frcd import colab, datasets, degrade
 
 dirs = colab.drive_dirs()
 W = colab.wider_local()
-man = dirs['outputs'] / 'manifests' / 'wider_subset_v1.csv'
+man = dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv'
 assert man.exists(), 'Run notebook 02 first: it creates the subset manifest this notebook uses.'
 sub = pd.read_csv(man)
 picks = sub[sub.split == 'val'].groupby('bin').head(1)

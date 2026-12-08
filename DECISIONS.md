@@ -1,6 +1,6 @@
 # Experiment Protocol Decisions
 
-**Status:** v0.2.2 — direction approved by Ananya Shukla on 2026-12-06; 8 Dec update adds verification and licence records only (no design change; proposals in §9).
+**Status:** v0.3 — direction approved by Ananya Shukla on 2026-12-06; v0.3 changes (§9) approved on 2026-12-08.
 Protocol details below are a working draft. They are frozen (status changed to
 "Frozen v1.0" with a commit hash) after the Week-2 pilot and **before any test
 split is evaluated**.
@@ -63,7 +63,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Set | Size | Split |
 | --- | --- | --- |
-| WIDER FACE val, stratified by face size | 800 images (1–60 valid faces each; 4 quartile bins of median face height; seed 2026) | 200 validation / 600 test, stratified by bin |
+| WIDER FACE val, stratified by face size | 800 images, manifest `wider_subset_v2.csv` (scored faces = official Hard list, v0.3; 1–60 scored faces each; 4 quartile bins of median face height; seed 2026) | 200 validation / 600 test, stratified by bin |
 | DARK FACE train/val subset | 600 images | 150 / 450 |
 | ChokePoint frames with our boxes | ~500 frames | 100 / 400, split by video sequence |
 
@@ -115,7 +115,7 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 | ID | Hypothesis | Decision rule |
 | --- | --- | --- |
 | H1 | No restoration arm improves AP in every condition | Count conditions with CI of ΔAP > 0 |
-| H2 | Bicubic (P1) captures most of the gain of learned SR (P2) over P0 | ΔAP(P1−P0) ≥ 50% of ΔAP(P2−P0) |
+| H2 | Bicubic (P1) captures most of the gain of learned SR (P2) over P0 | ΔAP(P1−P0) ≥ 50% of ΔAP(P2−P0), judged only in conditions where the 95% CI of ΔAP(P2−P0) is above 0; other conditions reported as "not applicable" and counted |
 | H3 | Gains concentrate in the 8–32 px bins and vanish or reverse below 8 px | Sign of ΔAP per bin with CIs |
 | H4 | Restoration helps less under compression and low light than under blur/downscale | Compare ΔAP across conditions |
 | H5 | Face priors raise false detections; more so as CodeFormer w falls | CI of Δ hallucination rate > 0; monotonic trend in w |
@@ -125,12 +125,12 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 ## 8. Evaluation protocol vs official WIDER code
 
 Our evaluator (`src/frcd/evaluate.py`) is the study protocol: continuous IoU,
-every non-invalid face scored, greedy matching to the best unmatched face. It
+WIDER faces in the official Hard list scored (v0.3), others ignored, greedy matching to the best unmatched face. It
 differs from the official WIDER FACE code on purpose; the differences are listed
 in `docs/evaluation_protocol.md`. Published Easy/Medium/Hard numbers are never
 compared with our numbers.
 
-## 9. Proposed changes (v0.3 draft — NOT applied, awaiting approval)
+## 9. v0.3 changes (approved by Ananya Shukla, 8 Dec 2026; applied)
 
 | # | Proposal | Why |
 | --- | --- | --- |
@@ -147,4 +147,5 @@ compared with our numbers.
 | 2026-12-06 | Hallucination-rate background rule (IoU < 0.3 with every annotated face) | Written into the proposal; needed to define H exactly |
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
-| 2026-12-08 | Proposed v0.3 changes listed in §9 (not applied) | Found in the pre-run audit |
+| 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |

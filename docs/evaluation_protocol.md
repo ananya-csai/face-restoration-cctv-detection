@@ -61,7 +61,7 @@ is used only as a pass/fail check; no parameter or threshold is chosen from it.
 | Point | Official code | Ours (`evaluate.py`) | Effect |
 | --- | --- | --- | --- |
 | IoU | +1 pixel rule (`x2 = x + w`, area `(w+1)(h+1)`) | Continuous, area `w·h` | Ours is stricter for tiny boxes, and correct for non-integer boxes (our boxes are rescaled by s) |
-| Which faces count | Setting keep list. Hard keeps 31,958 of 39,708 faces | Every face not flagged *invalid*: 39,123 faces | Ours scores 7,165 extra faces, 6,356 of them under 10 px |
+| Which faces count | Setting keep list. Hard keeps 31,958 of 39,708 faces | Since v0.3: the same Hard list (before v0.3: every non-invalid face, 39,123) | Same faces; remaining differences are IoU and matching |
 | Matching | Best-IoU face only; if already found, the prediction is a false positive | Best *unmatched* valid face (greedy), then ignored faces | Ours can be slightly kinder in crowds (test `test_no_fallback_differs_from_our_protocol`) |
 | Ignored faces | Prediction dropped if its best face is not kept | Prediction dropped if it overlaps any ignored face ≥ IoU thr and matched no valid face | Same idea, small differences |
 | Images without faces | Skipped (their false positives are not counted) | False positives counted | Ours penalises false detections on empty images (wanted for the hallucination analysis) |
@@ -78,18 +78,19 @@ Height of WIDER val faces against the official Hard list (from the `.mat` files)
 | 16–32 px | 11,185 | 11,185 | 11,185 (100%) |
 | ≥ 32 px | 12,662 | 12,662 | 12,662 (100%) |
 
-**Consequence.** Our clean AP50 "on all valid faces" includes about 6,400
-faces under 10 px that the official protocol never scores and that are very
-hard to detect. It will be clearly lower than the published Hard number and
-must never be compared with it. The old notebook-02 rule "val AP50 ≥ 0.75" was
+**Consequence (before v0.3).** Our AP50 "on all valid faces" included about
+6,400 faces under 10 px that the official protocol never scores. Since v0.3 we
+score the Hard list too, but our numbers are still not directly comparable with
+published ones (IoU rule, matching, subset of images). The old notebook-02 rule "val AP50 ≥ 0.75" was
 a guess and could fail even with a correct detector, so it was replaced by the
 official-protocol check above. Our own numbers are now reported without a
 pass/fail threshold.
 
-## 4. Proposed protocol changes (NOT applied; need approval)
+## 4. Protocol changes v0.3 (approved 8 Dec 2026, applied)
 
-These change the study design, so they are written down here and in
-DECISIONS.md §9 and wait for Ananya's (and ideally the supervisor's) decision.
+Both were approved by Ananya before any experiment and are recorded in
+DECISIONS.md §9. Rule 1 is applied by `datasets.apply_wider_keep`; the subset
+manifest is `wider_subset_v2.csv`.
 
 1. **Faces under 10 px in WIDER FACE.** Their annotations are unreliable (the
    official protocol drops them), and after ×4 downscaling they are under

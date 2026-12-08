@@ -58,6 +58,32 @@ def load_wider_annotations(txt_path: str | Path) -> list[dict]:
     return out
 
 
+def apply_wider_keep(records: list[dict], official_gt: list[dict],
+                     setting: str = "hard") -> dict:
+    """DECISIONS v0.3 rule 1: faces outside the official keep list are ignored.
+
+    `official_gt` is `wider_official.load_gt(...)`. Faces are matched by their
+    exact integer box (same annotation source), so the order of faces in the
+    .txt and .mat files does not matter. Changes `ignore` in place and returns
+    counts so the notebook can check that every kept face was found.
+    """
+    kept = {}
+    for g in official_gt:
+        b = g["boxes"][g["keep"][setting]]
+        kept[g["name"]] = {(x, y, x + w, y + h) for x, y, w, h in b.tolist()}
+    n_kept_matched = n_ignored_extra = 0
+    for r in records:
+        k = kept.get(r["image_id"], set())
+        in_list = np.array([tuple(b) in k for b in r["boxes"].tolist()], dtype=bool)
+        newly = ~in_list & ~r["ignore"]
+        n_ignored_extra += int(newly.sum())
+        n_kept_matched += int((in_list & ~r["ignore"]).sum())
+        r["ignore"] = r["ignore"] | ~in_list
+    return {"kept_faces_matched": n_kept_matched,
+            "kept_faces_in_list": sum(len(v) for v in kept.values()),
+            "newly_ignored": n_ignored_extra}
+
+
 # ---------------------------------------------------------------------- DARK FACE
 def load_darkface_label(txt_path: str | Path) -> np.ndarray:
     """DARK FACE label file: first line = count, then `x1 y1 x2 y2` per face.

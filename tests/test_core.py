@@ -216,3 +216,15 @@ def test_extract_local_two_archives_same_folder(tmp_path):
     colab.extract_local(b, "same", local_root=root)
     assert (root / "same" / "A" / "one.txt").exists()
     assert (root / "same" / "B" / "two.txt").exists()
+
+
+def test_apply_wider_keep_ignores_faces_outside_list():
+    from frcd import datasets
+
+    recs = [{"image_id": "a", "boxes": np.array([[10, 10, 30, 30], [0, 0, 5, 5], [50, 50, 70, 70]], float),
+             "ignore": np.array([False, False, True])}]
+    official = [{"name": "a", "boxes": np.array([[10, 10, 20, 20], [0, 0, 5, 5], [50, 50, 20, 20]], float),
+                 "keep": {"hard": np.array([0, 2])}}]
+    info = datasets.apply_wider_keep(recs, official)
+    assert recs[0]["ignore"].tolist() == [False, True, True]   # tiny face now ignored; invalid stays ignored
+    assert info == {"kept_faces_matched": 1, "kept_faces_in_list": 2, "newly_ignored": 1}
