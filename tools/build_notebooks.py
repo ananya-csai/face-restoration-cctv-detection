@@ -444,69 +444,74 @@ NB["05_chokepoint_inspect.ipynb"] = [
     md("""
 # 05 — Look inside ChokePoint (CPU is enough)
 
-Before writing the box tool, Claude needs to see how ChokePoint stores frames
-and eye positions. This notebook only lists files and prints a few lines; it
-changes nothing. Send Claude every printed output and the picture.
+Run 2: the sequence archive contains one archive per camera (C1, C2, C3);
+this version unpacks those too, prints an annotated frame from the XML, and
+draws the eye positions. Send Claude every printed output and the picture.
 """),
     BOOT, INSTALL,
     code(r'''
 import tarfile, re, cv2, numpy as np
+import matplotlib.pyplot as plt
 from pathlib import Path
 from frcd import colab
 
 dirs = colab.drive_dirs()
 CP = dirs['datasets'] / 'chokepoint'
-print(sorted(p.name + f' ({p.stat().st_size // 2**20} MB)' for p in CP.iterdir()))
 LOCAL = Path('/content/data/chokepoint'); LOCAL.mkdir(parents=True, exist_ok=True)
-for name in ['groundtruth.tar.xz', 'P1E_S1.tar.xz']:
-    marker = LOCAL / f'.extracted_{name}'
+
+def untar(path, dest):
+    marker = dest / f'.extracted_{path.name}'
     if not marker.exists():
-        with tarfile.open(CP / name) as t:
-            t.extractall(LOCAL)
+        with tarfile.open(path) as t:
+            t.extractall(dest, filter='data')
         marker.touch()
-print((CP / 'README.txt').read_text()[:3000])
+
+untar(CP / 'groundtruth.tar.xz', LOCAL)
+untar(CP / 'P1E_S1.tar.xz', LOCAL)
+for inner in sorted(LOCAL.glob('P1E_S1_C*.tar.xz')):   # one archive per camera
+    untar(inner, LOCAL)
+imgs = sorted(p for p in LOCAL.rglob('*.jpg'))
+print(len(imgs), 'jpg frames; examples:', [str(p.relative_to(LOCAL)) for p in imgs[:3]])
+folders = sorted({str(p.parent.relative_to(LOCAL)) for p in imgs})
+print('frame folders:', folders)
+print('one frame size (h, w):', cv2.imread(str(imgs[0])).shape[:2] if imgs else None)
 '''),
     code(r'''
-files = [p for p in LOCAL.rglob('*') if p.is_file() and not p.name.startswith('.extracted')]
-print(len(files), 'files')
-by_dir = {}
-for p in files:
-    by_dir.setdefault(str(p.parent.relative_to(LOCAL)), []).append(p.name)
-for d, names in sorted(by_dir.items())[:40]:
-    print(f'{d}: {len(names)} files, e.g. {sorted(names)[:3]}')
-gt = [p for p in files if p.suffix.lower() in ('.xml', '.txt', '.csv') and 'P1E_S1' in p.name]
-print('ground-truth files for P1E_S1:', [str(g.relative_to(LOCAL)) for g in gt])
-for g in gt[:2]:
-    print('=====', g.name); print(g.read_text()[:2500])
+# Find annotated frames in the XML (frames that are not empty "<frame .../>")
+for cam in ['C1', 'C2', 'C3']:
+    txt = (LOCAL / 'groundtruth' / f'P1E_S1_{cam}.xml').read_text()
+    full = re.findall(r'<frame number="(\d+)">(.*?)</frame>', txt, re.S)
+    n_people = [len(re.findall(r'<person', body)) for _, body in full]
+    print(f'P1E_S1_{cam}: {txt.count("<frame ")} frames listed, {len(full)} with annotations, '
+          f'people per annotated frame: {sorted(set(n_people))}')
+txt = (LOCAL / 'groundtruth' / 'P1E_S1_C1.xml').read_text()
+i = txt.find('<person')
+print('----- first annotated frame (raw XML):')
+print(txt[max(0, txt.rfind('<frame', 0, i)): i + 600])
 '''),
     code(r'''
-# Draw the eye positions of the first few annotated frames (if the format is XML with <leftEye>/<rightEye>)
-import matplotlib.pyplot as plt
-g = next((x for x in gt if x.suffix.lower() == '.xml'), None)
-if g is None:
-    print('no XML ground truth found - send Claude the output above')
-else:
-    txt = g.read_text()
-    frames = re.findall(r'<frame number="(\d+)">(.*?)</frame>', txt, re.S)
-    print(len(frames), 'frames in', g.name)
-    imgs = {p.stem: p for p in files if p.suffix.lower() in ('.jpg', '.png') and 'P1E_S1' in str(p)}
-    shown = 0
-    fig, axes = plt.subplots(1, 4, figsize=(20, 5))
-    for num, body in frames:
-        eyes = re.findall(r'<(leftEye|rightEye) x="(\d+)" y="(\d+)"', body)
-        if not eyes:
-            continue
-        key = next((k for k in imgs if k.endswith(num)), None)
-        if key is None:
-            continue
-        im = cv2.imread(str(imgs[key]))
-        for _, x, y in eyes:
-            cv2.circle(im, (int(x), int(y)), 4, (0, 255, 0), -1)
-        axes[shown].imshow(im[..., ::-1]); axes[shown].set_title(key); axes[shown].axis('off')
-        shown += 1
-        if shown == 4:
-            break
-    plt.show()
+# Draw eye positions on 4 annotated frames of camera C1 (attribute order does not matter)
+def eyes_in(body):
+    out = []
+    for tag in re.findall(r'<(?:leftEye|rightEye)[^>]*>', body):
+        x = re.search(r'x="([\d.]+)"', tag); y = re.search(r'y="([\d.]+)"', tag)
+        if x and y:
+            out.append((float(x.group(1)), float(y.group(1))))
+    return out
+
+full = re.findall(r'<frame number="(\d+)">(.*?)</frame>', txt, re.S)
+by_name = {p.stem: p for p in imgs if 'C1' in str(p.parent)}
+picks = full[:: max(len(full) // 4, 1)][:4]
+fig, axes = plt.subplots(1, 4, figsize=(20, 5))
+for ax, (num, body) in zip(axes, picks):
+    p = by_name.get(num)
+    if p is None:
+        ax.set_title(f'frame {num}: image not found'); continue
+    im = cv2.imread(str(p))
+    for x, y in eyes_in(body):
+        cv2.circle(im, (int(x), int(y)), 4, (0, 255, 0), -1)
+    ax.imshow(im[..., ::-1]); ax.set_title(f'C1 frame {num}'); ax.axis('off')
+plt.show()
 '''),
 ]
 
