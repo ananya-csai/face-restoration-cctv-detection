@@ -65,3 +65,14 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
 5. **People in the images.** WIDER FACE, DARK FACE and ChokePoint show real,
    identifiable people. We do no recognition and no identity analysis, publish no
    crops, and keep figures to the minimum needed.
+
+## Vendored code (`src/frcd/vendor/`)
+
+Network definitions are copied into the repository because basicsr does not
+build on Colab's Python 3.13. Each file names its source repository, commit and
+licence in its header; licence texts are in `src/frcd/vendor/licenses/`.
+BasicSR, Real-ESRGAN and GFPGAN parts: Apache-2.0 / BSD-3. CodeFormer parts:
+NTU S-Lab 1.0, which allows redistribution for non-commercial purposes with the
+licence kept. Zero-DCE model code: non-commercial research only (CC BY-NC 4.0,
+README excerpt kept). Weights are not vendored; `restore.py` downloads them from
+the official releases and checks SHA-256.

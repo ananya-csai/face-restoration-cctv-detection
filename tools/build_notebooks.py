@@ -343,6 +343,102 @@ print('saved to', OUT)
 '''),
 ]
 
+# --------------------------------------------------------------------------- 04
+NB["04_restoration_check.ipynb"] = [
+    md("""
+# 04 — Restoration models: load, look, time
+
+Checks the restoration arms before any experiment. **No results for the paper
+come from this notebook**; it uses 4 validation images only.
+
+1. Downloads the official weights (Real-ESRGAN x2/x4, GFPGAN v1.4, CodeFormer,
+   Zero-DCE) to Drive `weights/restoration/` and checks their SHA-256.
+2. On one degraded image per face-size bin (condition `s4_blur`): shows
+   P0 (low-res), P1 (bicubic), P2 (Real-ESRGAN), P3-G (GFPGAN), P3-C (CodeFormer, w=0.5)
+   zoomed on one face.
+3. Zero-DCE on the `s4_lowlight` version.
+4. Times every step on the T4 (median of 4 images, after a warm-up).
+
+Outputs: Drive `outputs/restoration_check/`.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import time, cv2, numpy as np, pandas as pd, torch
+import matplotlib.pyplot as plt
+from frcd import colab, datasets, degrade, detectors, restore
+
+dirs = colab.drive_dirs()
+W = colab.wider_local()
+recs = {r['image_id']: r for r in datasets.load_wider_annotations(W['gt_txt'])}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+picks = sub[sub.split == 'val'].groupby('bin').head(1)
+OUT = dirs['outputs'] / 'restoration_check'
+OUT.mkdir(parents=True, exist_ok=True)
+for name in restore.WEIGHTS:
+    print(name, restore.get_weights(name, dirs['weights']).stat().st_size // 2**20, 'MB, checksum OK')
+'''),
+    code(r'''
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+print('device:', dev, torch.cuda.get_device_name(0) if dev == 'cuda' else '')
+det = detectors.build_detector('retinaface_r50', dirs['weights'], use_gpu=(dev == 'cuda'))
+esr = restore.RealESRGAN(4, dirs['weights'], device=dev)
+gfp = restore.FaceRestorer('gfpgan', dirs['weights'], device=dev)
+cdf = restore.FaceRestorer('codeformer', dirs['weights'], device=dev)
+dce = restore.ZeroDCE(dirs['weights'], device=dev)
+
+def tick():
+    if dev == 'cuda':
+        torch.cuda.synchronize()
+    return time.perf_counter()
+
+S = 4
+rows, panels = [], []
+for i, row in enumerate(picks.itertuples()):
+    img = cv2.imread(str(W['images'] / row.file))
+    lr, _ = degrade.degrade(img, f's{S}_blur', row.image_id)
+    t0 = tick(); p1 = cv2.resize(lr, (lr.shape[1] * S, lr.shape[0] * S), interpolation=cv2.INTER_CUBIC)
+    t1 = tick(); p2 = esr(lr)
+    t2 = tick(); d, k = det.detect(p1, 0.05)
+    t3 = tick(); p3g = restore.restore_candidates(p1, k, gfp)
+    t4 = tick(); p3c = restore.restore_candidates(p1, k, cdf, w=0.5)
+    t5 = tick()
+    ll, _ = degrade.degrade(img, f's{S}_lowlight', row.image_id)
+    t6 = tick(); en = dce(ll)
+    t7 = tick()
+    rows.append({'image_id': row.image_id, 'candidates': len(d), 'bicubic_ms': 1e3 * (t1 - t0),
+                 'realesrgan_x4_ms': 1e3 * (t2 - t1), 'detect_p1_ms': 1e3 * (t3 - t2),
+                 'gfpgan_all_cands_ms': 1e3 * (t4 - t3), 'codeformer_all_cands_ms': 1e3 * (t5 - t4),
+                 'zerodce_ms': 1e3 * (t7 - t6)})
+    # zoom on the largest scored face
+    g = recs[row.image_id]
+    b = g['boxes'][~g['ignore']]
+    x1, y1, x2, y2 = b[np.argmax((b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1]))].astype(int)
+    m = max(x2 - x1, y2 - y1)
+    ys, xs = slice(max(y1 - m, 0), y2 + m), slice(max(x1 - m, 0), x2 + m)
+    lr_up = cv2.resize(lr, (p1.shape[1], p1.shape[0]), interpolation=cv2.INTER_NEAREST)
+    tiles = [im[ys, xs] for im in (img, lr_up, p1, p2, p3g, p3c)]
+    tiles = [cv2.resize(t, (256, 256)) for t in tiles]
+    panels.append(np.hstack(tiles))
+    if i == 0:
+        cv2.imwrite(str(OUT / 'lowlight_zerodce.jpg'), np.hstack([ll, en]))
+grid = np.vstack(panels)
+cv2.imwrite(str(OUT / 'restoration_grid_s4_blur.jpg'), grid)
+plt.figure(figsize=(18, 3 * len(panels))); plt.imshow(grid[..., ::-1]); plt.axis('off')
+plt.title('clean | P0 low-res (nearest) | P1 bicubic | P2 Real-ESRGAN | P3 GFPGAN | P3 CodeFormer w=0.5'); plt.show()
+ll_img = cv2.imread(str(OUT / 'lowlight_zerodce.jpg'))
+plt.figure(figsize=(12, 4)); plt.imshow(ll_img[..., ::-1]); plt.axis('off'); plt.title('s4_lowlight | Zero-DCE'); plt.show()
+'''),
+    code(r'''
+# Timing on this GPU (first image includes warm-up, so look at the median)
+t = pd.DataFrame(rows)
+t.to_csv(OUT / 'timing_s4_blur.csv', index=False)
+display(t.round(1))
+print('median ms:'); print(t.drop(columns=['image_id']).median().round(1))
+if dev == 'cuda':
+    print('peak GPU memory (GB):', round(torch.cuda.max_memory_allocated() / 2**30, 2))
+'''),
+]
+
 
 def main():
     out = ROOT / "notebooks"

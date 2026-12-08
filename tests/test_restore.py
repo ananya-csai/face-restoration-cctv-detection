@@ -1,0 +1,56 @@
+"""Tests for restore.py that need no downloaded weights (CPU, random weights).
+
+The real weights were checked separately (8 Dec 2026): all five files load with
+strict=True into the vendored networks, and GFPGAN / CodeFormer / Real-ESRGAN
+give normal-looking faces on a GFPGAN sample image degraded x4.
+"""
+
+import numpy as np
+import torch
+
+from frcd import restore as R
+
+
+def _face_landmarks(scale=0.2, shift=(40, 30)):
+    return (R.FFHQ_TEMPLATE_512 * scale + np.array(shift, np.float32))[None]
+
+
+def test_align_then_paste_identity_keeps_image():
+    rng = np.random.default_rng(0)
+    img = cv2_smooth((rng.random((200, 220, 3)) * 255).astype(np.uint8))
+    kps = _face_landmarks()
+    crops, mats = R.align_faces(img, kps)
+    assert crops[0].shape == (512, 512, 3)
+    out = R.paste_faces(img, crops, mats)      # paste back the unchanged crop
+    x0, y0 = 40 + 0.2 * 230, 30 + 0.2 * 260     # well inside the face square
+    core = (slice(int(y0), int(y0) + 30), slice(int(x0), int(x0) + 30))
+    assert np.abs(out[core].astype(int) - img[core]).mean() < 3
+    far = (slice(150, 200), slice(170, 220))     # outside the face: untouched
+    assert np.array_equal(out[far], img[far])
+
+
+def test_no_candidates_returns_copy():
+    img = np.zeros((10, 10, 3), np.uint8)
+    out = R.restore_candidates(img, np.zeros((0, 5, 2)), restorer=None)
+    assert out is not img and np.array_equal(out, img)
+
+
+def test_vendored_networks_build_and_run():
+    from frcd.vendor.rrdbnet_arch import RRDBNet
+    from frcd.vendor.zerodce_model import enhance_net_nopool
+
+    x = torch.rand(1, 3, 16, 18)
+    assert RRDBNet(3, 3, num_feat=8, num_block=1, num_grow_ch=4, scale=2)(x).shape == (1, 3, 32, 36)
+    assert RRDBNet(3, 3, num_feat=8, num_block=1, num_grow_ch=4, scale=4)(x).shape == (1, 3, 64, 72)
+    assert enhance_net_nopool()(x)[1].shape == x.shape
+
+
+def test_weight_table_is_pinned():
+    for name, (url, sha) in R.WEIGHTS.items():
+        assert url.startswith("https://") and len(sha) == 64, name
+
+
+def cv2_smooth(img):
+    import cv2
+
+    return cv2.GaussianBlur(img, (9, 9), 3)
