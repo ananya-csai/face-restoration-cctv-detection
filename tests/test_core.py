@@ -198,3 +198,21 @@ def test_pick_chokepoint_prefixes():
              ["README.txt", "groundtruth.zip", "P1E_S1.tar.xz", "P1E_S2.tar.xz", "P2E_S1.tar.xz", "P1L_S1.tar.xz"]]
     got = [f["key"] for f in pick_chokepoint(files)]
     assert got == ["README.txt", "groundtruth.zip", "P1E_S1.tar.xz", "P2E_S1.tar.xz"]
+
+
+def test_extract_local_two_archives_same_folder(tmp_path):
+    """WIDER images and annotations are two zips extracted into one folder;
+    the second must not be skipped because the first left a marker."""
+    import zipfile
+    from frcd import colab
+
+    a, b = tmp_path / "a.zip", tmp_path / "b.zip"
+    with zipfile.ZipFile(a, "w") as z:
+        z.writestr("A/one.txt", "1")
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("B/two.txt", "2")
+    root = tmp_path / "local"
+    colab.extract_local(a, "same", local_root=root)
+    colab.extract_local(b, "same", local_root=root)
+    assert (root / "same" / "A" / "one.txt").exists()
+    assert (root / "same" / "B" / "two.txt").exists()

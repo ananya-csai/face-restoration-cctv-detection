@@ -1,8 +1,12 @@
-# Copy to configs/paths.yaml (git-ignored values are fine here; no secrets).
+# Documents the folder layout. Not read by the code yet: src/frcd/colab.py
+# hard-codes these defaults. Keep the two in sync if either changes.
 drive_root: /content/drive/MyDrive/cvbl_face_restoration
+local_root: /content/data            # fast Colab disk; archives are extracted here each session
 datasets:
-  wider_face: ${drive_root}/datasets/WIDER_FACE
-  ufdd: ${drive_root}/datasets/UFDD
-  dark_face: ${drive_root}/datasets/DARK_FACE
-weights_dir: ${drive_root}/weights
+  wider_face: ${drive_root}/datasets/wider_face     # WIDER_val.zip, wider_face_split.zip
+  wider_eval_gt: ${drive_root}/datasets/wider_face/eval_gt   # official Easy/Medium/Hard .mat files
+  dark_face: ${drive_root}/datasets/dark_face       # DarkFace_Train.zip
+  chokepoint: ${drive_root}/datasets/chokepoint     # groundtruth + P1E_S1, P2E_S1 (Zenodo 815657)
+weights_dir: ${drive_root}/weights                  # buffalo_l/det_10g.onnx, facexlib/
 outputs_dir: ${drive_root}/outputs
+logs_dir: ${drive_root}/logs

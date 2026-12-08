@@ -1,6 +1,6 @@
 # Experiment Protocol Decisions
 
-**Status:** v0.2 — direction approved by Ananya Shukla on 2026-12-06.
+**Status:** v0.2.2 — direction approved by Ananya Shukla on 2026-12-06; 8 Dec update adds verification and licence records only (no design change; proposals in §9).
 Protocol details below are a working draft. They are frozen (status changed to
 "Frozen v1.0" with a commit hash) after the Week-2 pilot and **before any test
 split is evaluated**.
@@ -22,7 +22,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
-| RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | facexlib licence to be confirmed in Week 1 |
+| RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | MIT (facexlib and Pytorch_Retinaface); weights trained on WIDER FACE |
 | SCRFD-10GF | insightface 2.1, `det_10g.onnx` from the buffalo_l pack | Non-commercial research only |
 
 - Detector input size: the image's own resolution (long side capped at 1024 px)
@@ -33,6 +33,11 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
   canvas of 320, 640 or 1024 px (smallest that fits), so its internal resize
   factor is exactly 1; detections centred in the padding are dropped.
 - Score threshold for logging: 0.02 (full precision-recall curve).
+- Wrapper check (verification, not a study result): RetinaFace-R50 on all clean
+  WIDER val images, scored with a port of the official WIDER evaluation
+  (`src/frcd/wider_official.py`), must be within 0.5 AP points of the published
+  original-scale numbers (95.48 / 94.04 / 84.43). See `docs/evaluation_protocol.md`.
+  This run touches the subset's test images on clean data only; nothing is tuned on it.
 - Weights recorded with SHA-256 in each run's `*_meta.json`.
 
 ## 3. Pipelines and restoration arms
@@ -49,8 +54,10 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 - Confound avoided: the packaged GFPGAN/CodeFormer face helper (facexlib) is
   **not** used for detection or alignment.
-- Licences: GFPGAN Apache-2.0; Real-ESRGAN BSD-3-Clause; CodeFormer NTU S-Lab
-  1.0 (non-commercial). DifFace and Zero-DCE licences to be confirmed in Week 1.
+- Licences (checked 8 Dec, `docs/licences.md`): GFPGAN Apache-2.0 except
+  third-party parts (NVIDIA StyleGAN2 licence, DFDNet CC BY-NC-SA); Real-ESRGAN
+  BSD-3-Clause; CodeFormer and DifFace NTU S-Lab 1.0 (non-commercial); Zero-DCE
+  non-commercial research only (README, CC BY-NC 4.0).
 
 ## 4. Data and splits
 
@@ -115,7 +122,22 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 | H6 | Image-quality metrics predict ΔAP only weakly | Spearman \|ρ\| < 0.5 |
 | H7 | (conditional) A size/score/blur gate keeps most recall gain with fewer FPs | Evaluated only if H1/H3 show mixed effects |
 
-## 8. Change log
+## 8. Evaluation protocol vs official WIDER code
+
+Our evaluator (`src/frcd/evaluate.py`) is the study protocol: continuous IoU,
+every non-invalid face scored, greedy matching to the best unmatched face. It
+differs from the official WIDER FACE code on purpose; the differences are listed
+in `docs/evaluation_protocol.md`. Published Easy/Medium/Hard numbers are never
+compared with our numbers.
+
+## 9. Proposed changes (v0.3 draft — NOT applied, awaiting approval)
+
+| # | Proposal | Why |
+| --- | --- | --- |
+| 1 | WIDER FACE: faces outside the official Hard keep list (almost all faces < 10 px) are *ignored*, and the subset is re-selected with the same rule | 6,356 valid faces under 10 px are scored now; their boxes are unreliable and after ×4 they are < 2.5 px |
+| 2 | H2 is decided only in conditions where the 95% CI of ΔAP(P2−P0) is above 0; elsewhere "not applicable" | The ratio rule is undefined when ΔAP(P2−P0) ≤ 0 |
+
+## 10. Change log
 
 | Date | Change | Reason |
 | --- | --- | --- |
@@ -123,3 +145,6 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
 | 2026-12-06 | v0.2: constraints, public-only data, pipelines, metrics, hypotheses | Direction approved; Colab-only and no-application data constraints |
 | 2026-12-06 | v0.2.1: detector input rules, P0 definition, subset rule, degradation ranges | Implementation of Week 1 code |
 | 2026-12-06 | Hallucination-rate background rule (IoU < 0.3 with every annotated face) | Written into the proposal; needed to define H exactly |
+| 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
+| 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
+| 2026-12-08 | Proposed v0.3 changes listed in §9 (not applied) | Found in the pre-run audit |

@@ -56,7 +56,9 @@ def download_wider(root: Path = DRIVE) -> Path:
             print(f"already on Drive: {dest.name}")
             continue
         p = hf_hub_download(WIDER_FILES["repo_id"], WIDER_FILES[key], repo_type="dataset")
-        shutil.copy(p, dest)
+        tmp = dest.with_suffix(".part")
+        shutil.copy(p, tmp)  # copy then rename, so a broken copy is never taken as done
+        tmp.rename(dest)
         print(f"saved {dest.name} ({dest.stat().st_size / 1e6:.0f} MB)")
     return out
 
@@ -67,10 +69,20 @@ def download_darkface(root: Path = DRIVE) -> Path:
     out = root / "datasets" / "dark_face"
     out.mkdir(parents=True, exist_ok=True)
     dest = out / "DarkFace_Train.zip"
-    if dest.exists():
+    if dest.exists() and zipfile.is_zipfile(dest):
         print("already on Drive:", dest.name)
-    else:
-        gdown.download(id=DARKFACE_GDRIVE_ID, output=str(dest), quiet=False)
+        return dest
+    tmp = out / "DarkFace_Train.zip.part"
+    try:
+        gdown.download(id=DARKFACE_GDRIVE_ID, output=str(tmp), quiet=False)
+    except Exception as e:  # Google Drive quota ("too many users") or a moved file
+        print("gdown failed:", repr(e))
+    if tmp.exists() and zipfile.is_zipfile(tmp):
+        tmp.rename(dest)
+        return dest
+    print("DARK FACE did not download. Open the official page "
+          "(https://flyywh.github.io/CVPRW2019LowLight/), download the train/val zip "
+          f"by hand, and upload it to Drive as {dest}. Then run this cell again.")
     return dest
 
 
@@ -130,10 +142,14 @@ def download_buffalo_l(root: Path = DRIVE) -> Path:
 
 
 # ------------------------------------------------------------ local extraction
-def extract_local(archive: Path, name: str) -> Path:
-    """Copy an archive from Drive to /content/data/<name> and extract it once per session."""
-    target = LOCAL / name
-    marker = target / ".extracted"
+def extract_local(archive: Path, name: str, local_root: Path | None = None) -> Path:
+    """Copy an archive from Drive to /content/data/<name> and extract it once per session.
+
+    Several archives may share one target folder (WIDER images + annotations), so
+    the "already extracted" marker is kept per archive.
+    """
+    target = (local_root or LOCAL) / name
+    marker = target / f".extracted_{archive.name}"
     if marker.exists():
         return target
     target.mkdir(parents=True, exist_ok=True)

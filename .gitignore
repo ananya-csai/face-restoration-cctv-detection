@@ -1,7 +1,7 @@
 # Data, weights and generated images live on Google Drive, not in git.
-data/
-datasets/
-weights/
+/data/
+/datasets/
+/weights/
 *.pth
 *.pt
 *.onnx

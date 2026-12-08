@@ -75,6 +75,8 @@ print('ffmpeg:', shutil.which('ffmpeg'))
 '''),
     code(r'''
 ok = torch.cuda.is_available() and shutil.which('ffmpeg') is not None
+if 'CUDAExecutionProvider' not in ort.get_available_providers():
+    print('WARNING: onnxruntime has no CUDA provider, so SCRFD will run on the CPU (slow but correct).')
 print('ALL CHECKS PASSED' if ok else 'SOMETHING IS MISSING - send Claude the output above')
 '''),
 ]
@@ -87,13 +89,16 @@ NB["01_download_data.ipynb"] = [
 Run once. Everything goes to `MyDrive/cvbl_face_restoration/`. Re-running skips
 files that are already there. Total about 3–4 GB; takes 10–30 minutes.
 
-| Item | Source | Licence |
+| Item | Source | Licence / terms (details in `docs/licences.md`) |
 | --- | --- | --- |
 | WIDER FACE val + annotations | Hugging Face mirror `CUHK-CSE/wider_face` | CC BY-NC-ND 4.0 |
-| DARK FACE train/val | Google Drive link on the official page | research use, cite |
-| ChokePoint (ground truth + 2 sequences) | Zenodo record 815657 | non-commercial research |
-| SCRFD-10GF (`det_10g.onnx`) | insightface buffalo_l release | non-commercial research |
-| RetinaFace-R50 | facexlib release | via facexlib |
+| WIDER FACE Easy/Medium/Hard lists (`.mat`) | Pytorch_Retinaface repo, pinned commit | derived from WIDER FACE |
+| DARK FACE train/val | Google Drive link on the official page | no licence stated; cite, do not redistribute |
+| ChokePoint (ground truth + 2 sequences) | Zenodo record 815657 | CC BY-NC 4.0 |
+| SCRFD-10GF (`det_10g.onnx`) | insightface buffalo_l release | non-commercial research only |
+| RetinaFace-R50 | facexlib release (from Pytorch_Retinaface) | MIT |
+
+Nothing downloaded here is ever committed to GitHub.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -101,6 +106,9 @@ from frcd import colab
 dirs = colab.drive_dirs()
 colab.download_wider()
 colab.download_buffalo_l()
+# Easy/Medium/Hard ground-truth lists for the official-protocol check (SHA-256 verified)
+from frcd import wider_official
+print(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
 '''),
     code(r'''
 colab.download_darkface()
@@ -130,28 +138,44 @@ print(f"WIDER val: {len(recs)} images, {n_faces} faces with non-zero size (expec
 missing = [r['file'] for r in recs[:200] if not (W['images'] / r['file']).exists()]
 print('missing image files in first 200:', len(missing))
 
-D = colab.darkface_local()
-print('DARK FACE:', D)
+gt_official = wider_official.load_gt(dirs['datasets'] / 'wider_face' / 'eval_gt')
+print('official lists:', len(gt_official), 'images (expected 3,226)')
+print('image ids match:', {g['name'] for g in gt_official} == {r['image_id'] for r in recs})
+
+import zipfile
+z = dirs['datasets'] / 'dark_face' / 'DarkFace_Train.zip'
+if z.exists() and zipfile.is_zipfile(z):
+    D = colab.darkface_local()
+    print('DARK FACE:', D)
+else:
+    print('DARK FACE zip missing - see the message from the download cell')
 '''),
 ]
 
 # --------------------------------------------------------------------------- 02
 NB["02_clean_baseline.ipynb"] = [
     md("""
-# 02 — Clean-image baseline (sanity check)
+# 02 — Clean-image baseline and detector check
 
-Runs RetinaFace-R50 and SCRFD-10GF on the **clean** 800-image WIDER subset.
-This checks the detectors and the evaluation code before any degradation or
-restoration is added. Resumable: if Colab disconnects, run all again.
+1. Runs RetinaFace-R50 and SCRFD-10GF on **all 3,226 clean WIDER FACE val images**
+   (resumable; about 15–30 min on a T4).
+2. Scores them with the **official WIDER FACE protocol** (Easy / Medium / Hard)
+   and compares RetinaFace with its published numbers. This is the check that
+   the detector wrapper is correct. **This is the gate.**
+3. Scores the 200-image **validation** part of our subset with **our** protocol
+   (all valid faces, size bins). These numbers are *not* comparable with
+   published WIDER numbers (see `docs/evaluation_protocol.md`). The 600 test
+   images are not scored here.
 
-Outputs (Drive `outputs/`): `manifests/wider_subset_v1.csv`,
-`baseline_clean/*.jsonl`, `baseline_clean/baseline_clean_results.csv`.
+No restoration is used. Outputs (Drive `outputs/`): `manifests/wider_subset_v1.csv`,
+`wider_val_full/*.jsonl`, `baseline_clean/official_check.csv`,
+`baseline_clean/baseline_clean_val.csv`.
 """),
     BOOT, INSTALL,
     code(r'''
 import json, cv2, numpy as np, pandas as pd, torch
 from tqdm.auto import tqdm
-from frcd import colab, datasets, detectors, evaluate, runlog
+from frcd import colab, datasets, detectors, evaluate, runlog, wider_official
 
 dirs = colab.drive_dirs()
 W = colab.wider_local()
@@ -171,8 +195,10 @@ print(sub.groupby(['split', 'bin']).size().unstack())
 print('faces in subset:', int(sub.n_faces.sum()))
 '''),
     code(r'''
+# Step 1: detect on every clean val image (resumable)
+FULL = dirs['outputs'] / 'wider_val_full'
 OUT = dirs['outputs'] / 'baseline_clean'
-OUT.mkdir(parents=True, exist_ok=True)
+FULL.mkdir(parents=True, exist_ok=True); OUT.mkdir(parents=True, exist_ok=True)
 DETECTORS = ['retinaface_r50', 'scrfd_10g']
 
 for name in DETECTORS:
@@ -180,51 +206,77 @@ for name in DETECTORS:
     meta = {'detector': name, 'weights': det.weights, 'env': runlog.environment(),
             'providers': getattr(det, 'providers', None), 'score_thr': 0.02,
             'max_side': detectors.MAX_SIDE}
-    (OUT / f'{name}_meta.json').write_text(json.dumps(meta, indent=2))
+    (FULL / f'{name}_meta.json').write_text(json.dumps(meta, indent=2))
     print(name, meta['providers'] or meta['env'].get('gpu'))
-    log = OUT / f'{name}.jsonl'
+    if meta['providers'] and 'CUDAExecutionProvider' not in meta['providers']:
+        print('  WARNING: SCRFD is on the CPU. Correct but slow; timings are not GPU timings.')
+    log = FULL / f'{name}.jsonl'
     done = runlog.done_ids(log)
-    todo = sub[~sub.image_id.isin(done)]
-    for row in tqdm(list(todo.itertuples()), desc=name):
-        img = cv2.imread(str(W['images'] / row.file), cv2.IMREAD_COLOR)
+    todo = [r for r in recs if r['image_id'] not in done]
+    for r in tqdm(todo, desc=name):
+        img = cv2.imread(str(W['images'] / r['file']), cv2.IMREAD_COLOR)
         dets, kps, ms = detectors.timed_detect(det, img, 0.02)
-        runlog.append(log, {'image_id': row.image_id, 'dets': dets, 'kps': kps, 'ms': ms})
+        runlog.append(log, {'image_id': r['image_id'], 'hw': img.shape[:2],
+                            'dets': dets, 'kps': kps, 'ms': ms})
     del det
     torch.cuda.empty_cache()
 '''),
     code(r'''
+# Step 2 (THE GATE): official WIDER protocol vs published numbers
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+PUBLISHED_VGA_SCRFD = (95.40, 94.01, 82.80)  # SCRFD_10G_KPS, insightface README, VGA input: NOT our setting
 rows = []
 for name in DETECTORS:
-    log = OUT / f'{name}.jsonl'
-    D = runlog.dets_by_id(log)
-    ms = np.median([r['ms'] for r in runlog.read(log)])
-    for split in ['val', 'test']:
-        g = [GT[i] for i in sub[sub.split == split].image_id]
-        r50 = evaluate.evaluate(D, g, iou_thr=0.5)
-        r75 = evaluate.evaluate(D, g, iou_thr=0.75, bins=None)
-        row = {'detector': name, 'split': split, 'images': len(g),
-               'AP50': r50['all']['ap'], 'AP75': r75['all']['ap']}
-        for b in evaluate.SIZE_BINS:
-            row[f'AP50 {b}px'] = r50[b]['ap']
-            row[f'faces {b}px'] = r50[b]['n_pos']
-        row['median ms/img'] = ms
-        rows.append(row)
-res = pd.DataFrame(rows)
-res.to_csv(OUT / 'baseline_clean_results.csv', index=False)
-res.round(3)
+    D = runlog.dets_by_id(FULL / f'{name}.jsonl')
+    missing = [g['name'] for g in gt_off if g['name'] not in D]
+    assert not missing, f'{len(missing)} images not detected yet - run step 1 again'
+    preds = {k: wider_official.to_official_format(v) for k, v in D.items()}
+    ap = wider_official.evaluate_official(preds, gt_off)
+    ref = wider_official.PUBLISHED.get(name)
+    for i, s in enumerate(wider_official.SETTINGS):
+        rows.append({'detector': name, 'setting': s, 'AP (ours, %)': 100 * ap[s],
+                     'published (%)': ref[i] if ref else PUBLISHED_VGA_SCRFD[i],
+                     'published setting': 'original scale' if ref else 'VGA (640) - not comparable'})
+chk = pd.DataFrame(rows)
+chk['diff'] = chk['AP (ours, %)'] - chk['published (%)']
+chk.to_csv(OUT / 'official_check.csv', index=False)
+display(chk.round(2))
+r = chk[chk.detector == 'retinaface_r50']
+worst = r['diff'].abs().max()
+if worst <= 0.5:
+    print(f'RetinaFace reproduces the published numbers (max diff {worst:.2f} points): GATE PASSED')
+elif worst <= 1.5:
+    print(f'RetinaFace is close but not exact (max diff {worst:.2f}): send Claude this table before going on')
+else:
+    print(f'RetinaFace is off by {worst:.2f} points: GATE FAILED - stop and send Claude this table')
+print('SCRFD is only a plausibility check (different input size from the published table).')
 '''),
     code(r'''
-# Sanity check (plausibility, not a target): clean AP50 on all valid faces should be
-# roughly in the high 0.8s or above for both detectors. Below 0.75 means a bug to fix
-# before any restoration experiment.
-for _, r in res[res.split == 'val'].iterrows():
-    flag = 'OK' if r.AP50 >= 0.75 else 'TOO LOW - stop and send Claude this table'
-    print(f"{r.detector:16s} val AP50 = {r.AP50:.3f}  -> {flag}")
+# Step 3: our protocol on the 200 validation images of the subset (no pass/fail threshold)
+val_ids = sub[sub.split == 'val'].image_id.tolist()
+g = [GT[i] for i in val_ids]
+rows = []
+for name in DETECTORS:
+    allD = runlog.dets_by_id(FULL / f'{name}.jsonl')
+    D = {i: allD[i] for i in val_ids}
+    ms = np.median([x['ms'] for x in runlog.read(FULL / f'{name}.jsonl')])
+    r50 = evaluate.evaluate(D, g, iou_thr=0.5)
+    r75 = evaluate.evaluate(D, g, iou_thr=0.75, bins=None)
+    row = {'detector': name, 'split': 'val', 'images': len(g),
+           'AP50': r50['all']['ap'], 'AP75': r75['all']['ap'], 'faces': r50['all']['n_pos']}
+    for b in evaluate.SIZE_BINS:
+        row[f'AP50 {b}px'] = r50[b]['ap']
+        row[f'faces {b}px'] = r50[b]['n_pos']
+    row['median ms/img (full val)'] = ms
+    rows.append(row)
+res = pd.DataFrame(rows)
+res.to_csv(OUT / 'baseline_clean_val.csv', index=False)
+res.round(3)
 '''),
     code(r'''
 # Visual check: green = ground truth, red = detections with score >= 0.5
 import matplotlib.pyplot as plt
-D = runlog.dets_by_id(OUT / 'retinaface_r50.jsonl')
+D = runlog.dets_by_id(FULL / 'retinaface_r50.jsonl')
 ids = sub[sub.split == 'val'].groupby('bin').head(1).image_id.tolist()
 fig, axes = plt.subplots(1, len(ids), figsize=(5 * len(ids), 5))
 for ax, i in zip(axes, ids):
@@ -243,6 +295,8 @@ NB["03_degradation_preview.ipynb"] = [
     md("""
 # 03 — Look at the CCTV-style degradations
 
+Needs the subset manifest written by notebook 02 (run 02 first).
+
 Shows the 14 conditions on 4 subset images (one per face-size bin). Look at the
 grid and tell Claude if anything looks unrealistic (too dark, too blurred,
 compression too blocky, etc.). Ranges are frozen only after this check.
@@ -255,7 +309,9 @@ from frcd import colab, datasets, degrade
 
 dirs = colab.drive_dirs()
 W = colab.wider_local()
-sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v1.csv')
+man = dirs['outputs'] / 'manifests' / 'wider_subset_v1.csv'
+assert man.exists(), 'Run notebook 02 first: it creates the subset manifest this notebook uses.'
+sub = pd.read_csv(man)
 picks = sub[sub.split == 'val'].groupby('bin').head(1)
 OUT = dirs['outputs'] / 'previews'
 OUT.mkdir(parents=True, exist_ok=True)
