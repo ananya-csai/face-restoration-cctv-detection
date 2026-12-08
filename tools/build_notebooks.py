@@ -286,10 +286,11 @@ fig, axes = plt.subplots(1, len(ids), figsize=(5 * len(ids), 5))
 for ax, i in zip(axes, ids):
     img = cv2.imread(str(W['images'] / GT[i]['file']))
     for b in GT[i]['boxes'].astype(int):
-        cv2.rectangle(img, tuple(b[:2]), tuple(b[2:]), (0, 255, 0), 2)
+        cv2.rectangle(img, tuple(b[:2]), tuple(b[2:]), (0, 255, 0), max(2, img.shape[1] // 300) + 2)
+    t = max(2, img.shape[1] // 300)   # line width that stays visible after the figure is shrunk
     for d in D[i][D[i][:, 4] >= 0.5].astype(int):
-        cv2.rectangle(img, tuple(d[:2]), tuple(d[2:4]), (0, 0, 255), 1)
-    ax.imshow(img[..., ::-1]); ax.set_title(i); ax.axis('off')
+        cv2.rectangle(img, tuple(d[:2]), tuple(d[2:4]), (0, 0, 255), t)
+    ax.imshow(img[..., ::-1]); ax.set_title(i[:28], fontsize=8); ax.axis('off')
 plt.tight_layout(); plt.savefig(OUT / 'baseline_examples.png', dpi=80); plt.show()
 '''),
 ]
