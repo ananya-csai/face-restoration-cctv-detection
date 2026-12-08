@@ -41,7 +41,17 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
 | Zero-DCE | No LICENSE file; README: "for non-commercial use only", "academic research purpose only", CC BY-NC 4.0 | Non-commercial research only |
 | LPIPS | Not re-checked in this pass | Check before Week 2 |
 
-## Open questions (for the supervisor)
+## Decisions (9 Dec 2026, made without asking the supervisor, at Ananya's request)
+
+1. **Paper figures:** no degraded, restored or annotated-over WIDER FACE image appears in
+   any figure (ND forbids sharing adapted versions; academic use does not change that).
+   WIDER FACE is used only for numbers. Qualitative figures use **ChokePoint** frames
+   (CC BY-NC 4.0 allows adapted versions with attribution), credited in the caption.
+   DARK FACE (no licence stated) is also not shown in modified form.
+2. **SCRFD / buffalo_l:** kept. Our use is non-commercial academic research, and the
+   weights are never redistributed. The paper states the source and terms.
+
+## Earlier open questions (now decided above)
 
 1. **Paper figures with WIDER FACE.** A figure showing a degraded or restored
    WIDER image is, strictly, sharing an adapted version of a CC BY-NC-ND image.
