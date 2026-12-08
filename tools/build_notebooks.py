@@ -439,6 +439,77 @@ if dev == 'cuda':
 '''),
 ]
 
+# --------------------------------------------------------------------------- 05
+NB["05_chokepoint_inspect.ipynb"] = [
+    md("""
+# 05 — Look inside ChokePoint (CPU is enough)
+
+Before writing the box tool, Claude needs to see how ChokePoint stores frames
+and eye positions. This notebook only lists files and prints a few lines; it
+changes nothing. Send Claude every printed output and the picture.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import tarfile, re, cv2, numpy as np
+from pathlib import Path
+from frcd import colab
+
+dirs = colab.drive_dirs()
+CP = dirs['datasets'] / 'chokepoint'
+print(sorted(p.name + f' ({p.stat().st_size // 2**20} MB)' for p in CP.iterdir()))
+LOCAL = Path('/content/data/chokepoint'); LOCAL.mkdir(parents=True, exist_ok=True)
+for name in ['groundtruth.tar.xz', 'P1E_S1.tar.xz']:
+    marker = LOCAL / f'.extracted_{name}'
+    if not marker.exists():
+        with tarfile.open(CP / name) as t:
+            t.extractall(LOCAL)
+        marker.touch()
+print((CP / 'README.txt').read_text()[:3000])
+'''),
+    code(r'''
+files = [p for p in LOCAL.rglob('*') if p.is_file() and not p.name.startswith('.extracted')]
+print(len(files), 'files')
+by_dir = {}
+for p in files:
+    by_dir.setdefault(str(p.parent.relative_to(LOCAL)), []).append(p.name)
+for d, names in sorted(by_dir.items())[:40]:
+    print(f'{d}: {len(names)} files, e.g. {sorted(names)[:3]}')
+gt = [p for p in files if p.suffix.lower() in ('.xml', '.txt', '.csv') and 'P1E_S1' in p.name]
+print('ground-truth files for P1E_S1:', [str(g.relative_to(LOCAL)) for g in gt])
+for g in gt[:2]:
+    print('=====', g.name); print(g.read_text()[:2500])
+'''),
+    code(r'''
+# Draw the eye positions of the first few annotated frames (if the format is XML with <leftEye>/<rightEye>)
+import matplotlib.pyplot as plt
+g = next((x for x in gt if x.suffix.lower() == '.xml'), None)
+if g is None:
+    print('no XML ground truth found - send Claude the output above')
+else:
+    txt = g.read_text()
+    frames = re.findall(r'<frame number="(\d+)">(.*?)</frame>', txt, re.S)
+    print(len(frames), 'frames in', g.name)
+    imgs = {p.stem: p for p in files if p.suffix.lower() in ('.jpg', '.png') and 'P1E_S1' in str(p)}
+    shown = 0
+    fig, axes = plt.subplots(1, 4, figsize=(20, 5))
+    for num, body in frames:
+        eyes = re.findall(r'<(leftEye|rightEye) x="(\d+)" y="(\d+)"', body)
+        if not eyes:
+            continue
+        key = next((k for k in imgs if k.endswith(num)), None)
+        if key is None:
+            continue
+        im = cv2.imread(str(imgs[key]))
+        for _, x, y in eyes:
+            cv2.circle(im, (int(x), int(y)), 4, (0, 255, 0), -1)
+        axes[shown].imshow(im[..., ::-1]); axes[shown].set_title(key); axes[shown].axis('off')
+        shown += 1
+        if shown == 4:
+            break
+    plt.show()
+'''),
+]
+
 
 def main():
     out = ROOT / "notebooks"
