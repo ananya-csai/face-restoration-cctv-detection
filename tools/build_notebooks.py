@@ -515,6 +515,173 @@ plt.show()
 '''),
 ]
 
+# --------------------------------------------------------------------------- 06
+NB["06_chokepoint_annotation_package.ipynb"] = [
+    md("""
+# 06 — ChokePoint: draft face boxes for hand correction
+
+Makes the package you correct in makesense.ai. GPU is faster, CPU works (~20–30 min).
+
+| Split | Sequence / camera | Frames with a person | Empty frames |
+| --- | --- | --- | --- |
+| val | P1E_S2 / C2 (indoor) | ~100 | ~20 |
+| test | P1E_S1 / C1 (indoor) | ~200 | ~50 |
+| test | P2E_S1 / C3 (outdoor) | ~200 | ~50 |
+
+Frames are spread along each person's walk (far → near), about 10 per walk.
+
+Draft boxes:
+- **from the ChokePoint eye positions** with one fixed rule (box size and position in
+  units of the eye distance). The rule is measured from RetinaFace and SCRFD boxes on
+  clean *validation* frames and printed below;
+- **extra suggestions**: RetinaFace detections (score ≥ 0.5) away from the annotated
+  person — ChokePoint labels only one person per frame.
+
+Output on Drive `outputs/chokepoint_annot/`: `package_v1.zip` (images + YOLO labels +
+`labels.txt`), `manifest_v1.csv`, `box_rule_v1.json`, `draft_examples.jpg`.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import json, shutil, tarfile, zipfile, cv2, numpy as np, pandas as pd, torch
+import matplotlib.pyplot as plt
+from pathlib import Path
+from frcd import colab, chokepoint as cp, detectors, boxes as B
+
+dirs = colab.drive_dirs()
+colab.download_chokepoint(want=['readme', 'groundtruth', 'p1e_s1', 'p2e_s1', 'p1e_s2'])
+CP = dirs['datasets'] / 'chokepoint'
+LOCAL = Path('/content/data/chokepoint'); LOCAL.mkdir(parents=True, exist_ok=True)
+
+def untar(path, dest):
+    marker = dest / f'.extracted_{path.name}'
+    if not marker.exists():
+        with tarfile.open(path) as t:
+            t.extractall(dest, filter='data')
+        marker.touch()
+
+SEQS = [('P1E_S2', 'C2', 'val', 100, 20), ('P1E_S1', 'C1', 'test', 200, 50), ('P2E_S1', 'C3', 'test', 200, 50)]
+untar(CP / 'groundtruth.tar.xz', LOCAL)
+for seq, cam, *_ in SEQS:
+    untar(CP / f'{seq}.tar.xz', LOCAL)
+    inner = sorted(LOCAL.glob(f'{seq}_{cam}*.tar.xz'))
+    print(seq, cam, 'camera archives:', [p.name for p in inner])
+    for p in inner:
+        untar(p, LOCAL)
+GT_XML = {(seq, cam): sorted((LOCAL / 'groundtruth').glob(f'{seq}_{cam}*.xml')) for seq, cam, *_ in SEQS}
+FRAME_DIRS = {(seq, cam): sorted(d for d in LOCAL.glob(f'{seq}_{cam}*') if d.is_dir()) for seq, cam, *_ in SEQS}
+print('xml:', {k: [p.name for p in v] for k, v in GT_XML.items()})
+print('frame folders:', {k: [d.name for d in v] for k, v in FRAME_DIRS.items()})
+'''),
+    code(r'''
+# Pair each XML file with its frame folder (same name without extension)
+units = []   # (seq, cam, split, xml, frame_dir)
+for seq, cam, split, n_ann, n_empty in SEQS:
+    for x in GT_XML[(seq, cam)]:
+        d = LOCAL / x.stem
+        assert d.is_dir(), f'no frame folder for {x.name}'
+        units.append((seq, cam, split, x, d))
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+print('device:', dev)
+ret = detectors.build_detector('retinaface_r50', dirs['weights'], use_gpu=(dev == 'cuda'))
+scr = detectors.build_detector('scrfd_10g', dirs['weights'], use_gpu=(dev == 'cuda'))
+
+def match_eyes(dets, kps, le, re_):
+    """Detection whose two eye landmarks are within 0.3 eye-distances of the annotated eyes."""
+    d = np.linalg.norm(np.subtract(le, re_))
+    best, best_err = None, 0.3 * d
+    for i in range(len(dets)):
+        if dets[i, 4] < 0.5:
+            continue
+        e1, e2 = kps[i, 0], kps[i, 1]
+        err = min(max(np.linalg.norm(e1 - le), np.linalg.norm(e2 - re_)),
+                  max(np.linalg.norm(e1 - re_), np.linalg.norm(e2 - le)))
+        if err < best_err:
+            best, best_err = i, err
+    return best
+
+# Step 1: measure the box rule on VALIDATION frames only
+rules = {}
+val_units = [u for u in units if u[2] == 'val']
+for name, det in [('retinaface_r50', ret), ('scrfd_10g', scr)]:
+    pairs, bxs = [], []
+    for seq, cam, split, x, d in val_units:
+        gt = cp.parse_gt(x)
+        for num, _, _ in cp.sample_frames(gt, per_pass=6):
+            img = cv2.imread(str(d / f'{num}.jpg'))
+            if img is None:
+                continue
+            dets, kps = det.detect(img, 0.5)
+            p = gt[num][0]
+            i = match_eyes(dets, kps, np.array(p['le']), np.array(p['re']))
+            if i is not None:
+                pairs.append((p['le'], p['re'])); bxs.append(dets[i, :4])
+    rules[name] = cp.fit_rule(pairs, np.array(bxs))
+RULE = {k: (rules['retinaface_r50'][k] + rules['scrfd_10g'][k]) / 2 for k in ('W', 'H', 'DX', 'DY')}
+print(json.dumps(rules, indent=1)); print('rule used (mean of the two detectors):', RULE)
+OUT = dirs['outputs'] / 'chokepoint_annot'; OUT.mkdir(parents=True, exist_ok=True)
+(OUT / 'box_rule_v1.json').write_text(json.dumps({'per_detector': rules, 'rule': RULE}, indent=1))
+'''),
+    code(r'''
+# Step 2: pick frames, draft boxes, write the package
+PKG = Path('/content/annot_pkg')
+shutil.rmtree(PKG, ignore_errors=True)
+(PKG / 'images').mkdir(parents=True); (PKG / 'labels').mkdir()
+(PKG / 'labels.txt').write_text('\n'.join(cp.CLASSES) + '\n')
+rows = []
+for seq, cam, split, n_ann, n_empty in SEQS:
+    us = [u for u in units if u[0] == seq and u[1] == cam]
+    n_pass = sum(len(cp.passes(cp.parse_gt(u[3]))) for u in us)
+    per_pass = max(2, round(n_ann / max(n_pass, 1)))
+    for _, _, _, x, d in us:
+        gt = cp.parse_gt(x)
+        picks = [(f, pid, k, 'person') for f, pid, k in cp.sample_frames(gt, per_pass=per_pass)]
+        picks += [(f, '', -1, 'empty') for f in cp.empty_frames(cp.all_frame_numbers(x), gt, n_empty // len(us))]
+        for num, pid, k, kind in picks:
+            src = d / f'{num}.jpg'
+            img = cv2.imread(str(src))
+            if img is None:
+                continue
+            h, w = img.shape[:2]
+            gt_boxes = np.array([cp.eyes_to_box(p['le'], p['re'], RULE) for p in gt.get(num, [])]).reshape(-1, 4)
+            dets, _ = ret.detect(img, 0.5)
+            extra = dets[:, :4]
+            if len(gt_boxes) and len(extra):
+                extra = extra[B.iou_matrix(extra, gt_boxes).max(1) < 0.3]
+            allb = np.vstack([gt_boxes, extra])
+            name = f'{x.stem}_{num}'
+            shutil.copy(src, PKG / 'images' / f'{name}.jpg')
+            (PKG / 'labels' / f'{name}.txt').write_text(cp.to_yolo(allb, [0] * len(allb), w, h))
+            rows.append({'image': f'{name}.jpg', 'seq': seq, 'camera': cam, 'unit': x.stem, 'frame': num,
+                         'split': split, 'kind': kind, 'person': pid, 'pass': f'{x.stem}_p{k}' if k >= 0 else '',
+                         'n_from_eyes': len(gt_boxes), 'n_suggested': len(extra)})
+man = pd.DataFrame(rows)
+man.to_csv(OUT / 'manifest_v1.csv', index=False); shutil.copy(OUT / 'manifest_v1.csv', PKG / 'manifest_v1.csv')
+zpath = OUT / 'package_v1.zip'
+with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_STORED) as z:
+    for p in sorted(PKG.rglob('*')):
+        if p.is_file():
+            z.write(p, p.relative_to(PKG))
+print(man.groupby(['split', 'seq', 'kind']).size())
+print('suggested extra boxes:', int(man.n_suggested.sum()), '| zip:', zpath, zpath.stat().st_size // 2**20, 'MB')
+'''),
+    code(r'''
+# Step 3: look at 8 drafts (green = from eyes, yellow = extra suggestion)
+show = pd.concat([man[man.kind == 'person'].groupby('seq').head(2), man[man.n_suggested > 0].head(2)]).head(8)
+tiles = []
+for r in show.itertuples():
+    img = cv2.imread(str(PKG / 'images' / r.image))
+    b, _ = cp.from_yolo((PKG / 'labels' / (r.image[:-4] + '.txt')).read_text(), img.shape[1], img.shape[0])
+    for j, bb in enumerate(b.astype(int)):
+        cv2.rectangle(img, tuple(bb[:2]), tuple(bb[2:]), (0, 255, 0) if j < r.n_from_eyes else (0, 255, 255), 2)
+    tiles.append(cv2.resize(img, (400, 300)))
+while len(tiles) % 4:
+    tiles.append(np.zeros_like(tiles[0]))
+grid = np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)])
+cv2.imwrite(str(OUT / 'draft_examples.jpg'), grid)
+plt.figure(figsize=(20, 5 * len(tiles) // 4)); plt.imshow(grid[..., ::-1]); plt.axis('off'); plt.show()
+'''),
+]
+
 
 def main():
     out = ROOT / "notebooks"

@@ -1,6 +1,6 @@
 # Experiment Protocol Decisions
 
-**Status:** v0.3 — direction approved by Ananya Shukla on 2026-12-06; v0.3 changes (§9) approved on 2026-12-08.
+**Status:** v0.4 — direction approved by Ananya Shukla on 2026-12-06; v0.3 changes (§9) approved on 2026-12-08; v0.4 ChokePoint details (§4) added on 2026-12-09.
 Protocol details below are a working draft. They are frozen (status changed to
 "Frozen v1.0" with a commit hash) after the Week-2 pilot and **before any test
 split is evaluated**.
@@ -70,6 +70,28 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 ChokePoint boxes: initial box from the provided eye positions with a fixed
 geometric rule, then manual check and correction by Ananya; 10% re-checked a
 second time and agreement reported.
+
+ChokePoint details (v0.4, after inspecting the data on 8 Dec):
+- The ground truth gives eye positions for **one** person per annotated frame;
+  other visible people are not labelled (seen in P1E_S1_C1 frame 233). Manual
+  correction therefore also adds missing faces. Classes: `face`, `ignore`
+  (unsure faces; neither hits nor false detections). Guide:
+  `docs/data/chokepoint_annotation_guide.md`.
+- Sequences (frontal cameras per the dataset README): validation P1E_S2/C2
+  (indoor); test P1E_S1/C1 (indoor) and P2E_S1/C3 (outdoor). About 10 frames per
+  person walk, evenly spaced from far to near; plus face-free frames (≥ 60 frames
+  away from any annotated frame) as negatives: 20 val, 50 per test sequence.
+- Box rule: width, height and offset in units of the eye distance, measured
+  as the median of RetinaFace and SCRFD boxes matched to annotated eyes on
+  **validation** frames, averaged over the two detectors (`box_rule_v1.json`).
+  Extra suggestions: RetinaFace detections (score ≥ 0.5) not overlapping the
+  annotated person. Every frame is then checked by hand. Known limitation: the
+  rule and the suggestions come from the detectors being evaluated; manual
+  correction and the added faces limit this, and it is stated in the paper.
+- Statistics on ChokePoint: bootstrap resamples **person walks**, not frames
+  (frames of one walk are not independent).
+- No training happens on any data, so the same people appearing in val and test
+  sequences does not leak into the results; only thresholds are chosen on val.
 
 ## 5. Degradations (CCTV-style generator)
 
@@ -148,4 +170,5 @@ compared with our numbers.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | v0.4: ChokePoint sequences, frame sampling, face-free negatives, box rule, `ignore` class, walk-level bootstrap | Data inspection showed one labelled person per frame and near-duplicate frames |
 | 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |

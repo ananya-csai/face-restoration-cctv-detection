@@ -1,0 +1,154 @@
+"""ChokePoint helpers: read eye annotations, pick frames, draft face boxes,
+and move boxes to and from the annotation tool (YOLO text format, as used by
+makesense.ai).
+
+ChokePoint ground truth (one XML file per sequence and camera) gives, for some
+frames, one person with `<leftEye x= y=/>` and `<rightEye x= y=/>`. It has no
+face boxes and does not label every visible person, so our boxes are drafted
+from the eyes with a fixed rule and then checked and completed by hand
+(DECISIONS.md §4).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+CLASSES = ("face", "ignore")   # class ids 0 and 1 in the YOLO files
+
+# Box rule in units of the eye distance d, relative to the mid-point of the eyes:
+# width = W*d, height = H*d, centre = (mid_x + DX*d, mid_y + DY*d).
+# Defaults are a starting guess only; notebook 06 replaces them with values
+# measured from the two detectors on clean validation frames.
+DEFAULT_RULE = {"W": 2.3, "H": 2.8, "DX": 0.0, "DY": 0.45}
+
+
+def parse_gt(xml_path: str | Path) -> dict[str, list[dict]]:
+    """{frame number string: [{"person", "le": (x, y), "re": (x, y)}, ...]} for annotated frames."""
+    txt = Path(xml_path).read_text()
+    out = {}
+    for num, body in re.findall(r'<frame number="(\d+)">(.*?)</frame>', txt, re.S):
+        people = []
+        for pid, pbody in re.findall(r'<person id="([^"]*)">(.*?)</person>', body, re.S):
+            eyes = {}
+            for tag in re.findall(r"<(leftEye|rightEye)([^>]*)>", pbody):
+                x = re.search(r'x="([-\d.]+)"', tag[1])
+                y = re.search(r'y="([-\d.]+)"', tag[1])
+                if x and y:
+                    eyes[tag[0]] = (float(x.group(1)), float(y.group(1)))
+            if "leftEye" in eyes and "rightEye" in eyes:
+                people.append({"person": pid, "le": eyes["leftEye"], "re": eyes["rightEye"]})
+        if people:
+            out[num] = people
+    return out
+
+
+def all_frame_numbers(xml_path: str | Path) -> list[str]:
+    return re.findall(r'<frame number="(\d+)"', Path(xml_path).read_text())
+
+
+def eyes_to_box(le, re_, rule: dict = DEFAULT_RULE) -> np.ndarray:
+    """x1, y1, x2, y2 from the two eye positions."""
+    le, re_ = np.asarray(le, float), np.asarray(re_, float)
+    d = float(np.linalg.norm(le - re_))
+    mx, my = (le + re_) / 2
+    cx, cy = mx + rule["DX"] * d, my + rule["DY"] * d
+    w, h = rule["W"] * d, rule["H"] * d
+    return np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2])
+
+
+def fit_rule(eye_pairs: list[tuple], boxes: np.ndarray) -> dict:
+    """Median box geometry (in eye-distance units) from detector boxes matched to
+    annotated eyes. eye_pairs: [(le, re)], boxes: (N,4) xyxy."""
+    r = {"W": [], "H": [], "DX": [], "DY": []}
+    for (le, re_), b in zip(eye_pairs, np.asarray(boxes, float)):
+        le, re_ = np.asarray(le, float), np.asarray(re_, float)
+        d = float(np.linalg.norm(le - re_))
+        if d < 2:
+            continue
+        mx, my = (le + re_) / 2
+        r["W"].append((b[2] - b[0]) / d)
+        r["H"].append((b[3] - b[1]) / d)
+        r["DX"].append(((b[0] + b[2]) / 2 - mx) / d)
+        r["DY"].append(((b[1] + b[3]) / 2 - my) / d)
+    return {k: float(np.median(v)) for k, v in r.items()} | {"n": len(r["W"])}
+
+
+def passes(gt: dict, max_gap: int = 15) -> list[dict]:
+    """Group annotated frames into passes: one person walking through the
+    portal once (same id, frame gaps <= max_gap)."""
+    rows = sorted((int(f), p["person"]) for f, ps in gt.items() for p in ps)
+    out, cur = [], None
+    for f, pid in rows:
+        if cur and pid == cur["person"] and f - cur["frames"][-1] <= max_gap:
+            cur["frames"].append(f)
+        else:
+            cur = {"person": pid, "frames": [f]}
+            out.append(cur)
+    return out
+
+
+def sample_frames(gt: dict, per_pass: int = 10, min_len: int = 5) -> list[tuple[str, str, int]]:
+    """Evenly spaced frames along each pass (far -> near). Returns
+    [(frame number string, person id, pass index)]."""
+    width = len(next(iter(gt)))
+    picks = []
+    for i, p in enumerate(passes(gt)):
+        fr = p["frames"]
+        if len(fr) < min_len:
+            continue
+        idx = np.unique(np.linspace(0, len(fr) - 1, min(per_pass, len(fr))).round().astype(int))
+        picks += [(str(fr[j]).zfill(width), p["person"], i) for j in idx]
+    return picks
+
+
+def empty_frames(all_numbers: list[str], gt: dict, n: int, margin: int = 60,
+                 seed: int = 2026) -> list[str]:
+    """Frames at least `margin` frames away from any annotated frame (likely no
+    person; still checked by hand)."""
+    ann = np.array(sorted(int(f) for f in gt)) if gt else np.array([], int)
+    cand = [f for f in all_numbers
+            if not len(ann) or np.min(np.abs(ann - int(f))) >= margin]
+    rng = np.random.default_rng(seed)
+    if len(cand) <= n:
+        return sorted(cand)
+    return sorted(rng.choice(cand, size=n, replace=False).tolist())
+
+
+def to_yolo(boxes: np.ndarray, classes, w: int, h: int) -> str:
+    lines = []
+    for (x1, y1, x2, y2), c in zip(np.asarray(boxes, float).reshape(-1, 4), classes):
+        x1, x2 = np.clip([x1, x2], 0, w)
+        y1, y2 = np.clip([y1, y2], 0, h)
+        if x2 - x1 < 1 or y2 - y1 < 1:
+            continue
+        lines.append(f"{int(c)} {(x1 + x2) / 2 / w:.6f} {(y1 + y2) / 2 / h:.6f} "
+                     f"{(x2 - x1) / w:.6f} {(y2 - y1) / h:.6f}")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def from_yolo(text: str, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
+    """-> boxes (N,4) xyxy in pixels, classes (N,)"""
+    rows = [ln.split() for ln in text.strip().splitlines() if ln.strip()]
+    if not rows:
+        return np.zeros((0, 4)), np.zeros(0, int)
+    a = np.array([[float(v) for v in r[:5]] for r in rows])
+    cx, cy, bw, bh = a[:, 1] * w, a[:, 2] * h, a[:, 3] * w, a[:, 4] * h
+    boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], 1)
+    return boxes, a[:, 0].astype(int)
+
+
+def load_reviewed(label_dir: str | Path, manifest: pd.DataFrame, w: int = 800, h: int = 600) -> list[dict]:
+    """Reviewed YOLO labels -> ground-truth records for evaluate.py
+    (class 'ignore' -> ignore=True). Frames without a label file have no faces."""
+    label_dir = Path(label_dir)
+    out = []
+    for r in manifest.itertuples():
+        stem = Path(r.image).stem
+        p = label_dir / f"{stem}.txt"
+        b, c = from_yolo(p.read_text(), w, h) if p.exists() else (np.zeros((0, 4)), np.zeros(0, int))
+        out.append({"image_id": stem, "file": r.image, "boxes": b, "ignore": c == 1})
+    return out
