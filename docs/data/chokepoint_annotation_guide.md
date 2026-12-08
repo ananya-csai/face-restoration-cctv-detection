@@ -8,6 +8,9 @@ Tool: https://www.makesense.ai — free, runs in the browser; images are not upl
 - `ignore` (class 1): a face you are not sure about — very small, very blurred, mostly hidden,
   or cut by the image edge. Detections there will count neither as hits nor as false detections.
 - No box for the back of a head, or for a person whose face is not visible at all.
+- **Reflections** (e.g. a face reflected in the glass door) and faces on posters/screens:
+  label them `ignore` — not a real person in the scene, but a detector may fairly fire on them.
+- A face cut by the image edge: `face` if at least the eyes and nose are visible, otherwise `ignore`.
 
 ## What to do on every image
 1. **Look over the whole image first** for faces without a box (e.g. people far down the corridor).

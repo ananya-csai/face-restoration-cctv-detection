@@ -84,6 +84,10 @@ ChokePoint details (v0.4, after inspecting the data on 8 Dec):
 - Box rule: width, height and offset in units of the eye distance, measured
   as the median of RetinaFace and SCRFD boxes matched to annotated eyes on
   **validation** frames, averaged over the two detectors (`box_rule_v1.json`).
+  Measured on 9 Dec (150 matched faces per detector): RetinaFace W 2.18, H 2.92,
+  DX 0.05, DY 0.21; SCRFD W 2.13, H 2.89, DX 0.07, DY 0.23; rule used W 2.15,
+  H 2.91, DX 0.06, DY 0.22 (eye-distance units). Package v1: val 100 person + 20
+  empty frames; test P1E_S1 200 + 50, P2E_S1 203 + 50; 68 extra suggestions.
   Extra suggestions: RetinaFace detections (score ≥ 0.5) not overlapping the
   annotated person. Every frame is then checked by hand. Known limitation: the
   rule and the suggestions come from the detectors being evaluated; manual
