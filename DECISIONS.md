@@ -159,7 +159,21 @@ compared with our numbers.
 | 1 | WIDER FACE: faces outside the official Hard keep list (almost all faces < 10 px) are *ignored*, and the subset is re-selected with the same rule | 6,356 valid faces under 10 px are scored now; their boxes are unreliable and after ×4 they are < 2.5 px |
 | 2 | H2 is decided only in conditions where the 95% CI of ΔAP(P2−P0) is above 0; elsewhere "not applicable" | The ratio rule is undefined when ΔAP(P2−P0) ≤ 0 |
 
-## 10. Change log
+## 10. Planned extensions (agreed 9 Dec 2026)
+
+| ID | Extension | Status |
+| --- | --- | --- |
+| H7 | Restore-or-not rule per candidate (face size, detector score, blur); simple thresholds or logistic regression | **Planned** (no longer conditional). Inputs, fitting and baselines (always / never restore) defined in the v1.0 freeze |
+| E1 | Invented-face check: keep a detection on a restored face only if the unrestored image shows supporting evidence (weak detection with matching landmarks) | Optional; start only if the core is on time at the end of Week 3 |
+| E2 | RetinaFace fine-tuned on WIDER *train* images passed through our degradations, compared with restore-then-detect | Stretch; only if E1 is done and Colab GPUs are reliable |
+
+Rules for every extension: (1) the core study is protected and finishes first;
+(2) a literature check is done before any novelty claim; (3) the design —
+inputs, training data (validation/train only), parameters and comparisons — is
+written here and committed **before** it is run on any test data, exactly as
+for H7. An extension that is not finished is left out of the paper.
+
+## 11. Change log
 
 | Date | Change | Reason |
 | --- | --- | --- |
@@ -170,6 +184,7 @@ compared with our numbers.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | H7 made planned; extensions E1/E2 added with the design-before-test rule (§10) | Agreed with Ananya to strengthen the contribution |
 | 2026-12-09 | Figures: no modified WIDER FACE or DARK FACE images; qualitative figures from ChokePoint. SCRFD (buffalo_l) kept | Licence terms (`docs/licences.md`, Decisions) |
 | 2026-12-09 | v0.4: ChokePoint sequences, frame sampling, face-free negatives, box rule, `ignore` class, walk-level bootstrap | Data inspection showed one labelled person per frame and near-duplicate frames |
 | 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |
