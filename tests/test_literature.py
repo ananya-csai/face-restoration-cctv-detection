@@ -50,3 +50,11 @@ def test_every_cite_in_paper_is_in_bib():
             used |= {k.strip() for k in group.split(",") if k.strip()}
     missing = sorted(used - keys)
     assert not missing, f"cited but not in any .bib: {missing}"
+
+
+def test_paper_bib_entries_have_doi_or_url():
+    bib = ROOT / "paper" / "references.bib"
+    if not bib.exists():
+        return
+    for key, body in re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*?)\n\}", bib.read_text(), re.S):
+        assert re.search(r"\b(doi|url)\s*=", body), f"{key} has neither doi nor url"
