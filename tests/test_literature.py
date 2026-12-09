@@ -40,3 +40,13 @@ def test_removed_and_unverified_rows_have_no_bib_key():
         if r["citation_status"] == "cite":
             assert r["bib_key"], f"row {r['id']} has status cite but no bib key"
             assert r["verification"].startswith("VERIFIED"), f"row {r['id']} is not verified"
+
+
+def test_every_cite_in_paper_is_in_bib():
+    keys = _bib_keys()
+    used = set()
+    for tex in (ROOT / "paper").rglob("*.tex"):
+        for group in re.findall(r"\\cite[tp]?\{([^}]*)\}", tex.read_text()):
+            used |= {k.strip() for k in group.split(",") if k.strip()}
+    missing = sorted(used - keys)
+    assert not missing, f"cited but not in any .bib: {missing}"
