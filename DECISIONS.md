@@ -54,6 +54,16 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 - Confound avoided: the packaged GFPGAN/CodeFormer face helper (facexlib) is
   **not** used for detection or alignment.
+- GFPGAN determinism (9 Dec): the official inference draws fresh random noise
+  maps on every call, so the same face gives slightly different outputs. We use
+  the fixed noise maps stored in the released v1.4 weights
+  (`randomize_noise=False`): outputs are reproducible and do not depend on batch
+  size (checked: max difference 1 grey level between batch sizes). Only fine
+  texture is affected.
+- Implementation: `src/frcd/pipeline.py` runs every arm for one degraded image and
+  returns detections in original-image coordinates; face crops are restored in
+  batches of 8. Candidate mode ("own" per detector vs "union" of both detectors,
+  restored once) is compared in the pilot (notebook 09) and fixed at v1.0.
 - Licences (checked 8 Dec, `docs/licences.md`): GFPGAN Apache-2.0 except
   third-party parts (NVIDIA StyleGAN2 licence, DFDNet CC BY-NC-SA); Real-ESRGAN
   BSD-3-Clause; CodeFormer and DifFace NTU S-Lab 1.0 (non-commercial); Zero-DCE
@@ -188,6 +198,7 @@ for H7. An extension that is not finished is left out of the paper.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | GFPGAN fixed noise maps; pipeline module; pilot notebook (48 val images) | Reproducibility and compute planning before the v1.0 freeze |
 | 2026-12-09 | H7 made planned; extensions E1/E2 added with the design-before-test rule (§10) | Agreed with Ananya to strengthen the contribution |
 | 2026-12-09 | Figures: no modified WIDER FACE or DARK FACE images; qualitative figures from ChokePoint. SCRFD (buffalo_l) kept | Licence terms (`docs/licences.md`, Decisions) |
 | 2026-12-09 | v0.4: ChokePoint sequences, frame sampling, face-free negatives, box rule, `ignore` class, walk-level bootstrap | Data inspection showed one labelled person per frame and near-duplicate frames |

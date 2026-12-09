@@ -1,0 +1,54 @@
+import numpy as np
+
+from frcd import pipeline as P
+from frcd.restore import FFHQ_TEMPLATE_512
+
+
+class StubDet:
+    """Finds one 'face' at a fixed place in relative coordinates (20%-40% of width/height)."""
+
+    def __init__(self, score=0.9):
+        self.score = score
+
+    def detect(self, img, thr):
+        h, w = img.shape[:2]
+        box = np.array([[0.2 * w, 0.2 * h, 0.4 * w, 0.4 * h, self.score]])
+        k = (FFHQ_TEMPLATE_512 / 512.0 * 0.2 + 0.2) * np.array([w, h])
+        return box, k[None]
+
+
+class StubRestorer:
+    def __call__(self, faces, w=0.5, **kw):
+        return [f.copy() for f in faces]
+
+
+def test_all_arms_return_boxes_in_original_coordinates():
+    img = (np.random.default_rng(0).random((200, 300, 3)) * 255).astype(np.uint8)
+    models = {"esr4": lambda lr: np.repeat(np.repeat(lr, 4, 0), 4, 1),
+              "gfpgan": StubRestorer(), "codeformer": StubRestorer()}
+    dets = {"a": StubDet(0.9), "b": StubDet(0.8)}
+    out = P.run_image(img, "s4_none", "img1", dets, models)
+    want = np.array([60, 40, 120, 80])                 # 20%-40% of the ORIGINAL 300x200 image
+    assert set(out["dets"]) == {(arm, d) for arm in ("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5")
+                                for d in ("a", "b")}
+    for key, d in out["dets"].items():
+        np.testing.assert_allclose(d[0, :4], want, atol=1.5, err_msg=str(key))
+    assert len(out["cands"]["union"]) == 1              # the two detectors' candidates merged
+
+
+def test_own_mode_keeps_candidates_per_detector():
+    img = np.zeros((100, 100, 3), np.uint8)
+    models = {"gfpgan": StubRestorer()}
+    out = P.run_image(img, "s2_none", "x", {"a": StubDet(0.9), "b": StubDet(0.03)}, models,
+                      arms=("P1", "P3_gfpgan"), cand_mode="own")
+    assert len(out["cands"]["a"]) == 1 and len(out["cands"]["b"]) == 0   # 0.03 < 0.05 threshold
+
+
+def test_merge_candidates_cap_and_nms():
+    d1 = np.array([[0, 0, 10, 10, 0.9], [50, 50, 60, 60, 0.2]])
+    d2 = np.array([[1, 1, 11, 11, 0.95], [80, 80, 90, 90, 0.04]])
+    k = np.zeros((2, 5, 2))
+    d, kk = P.merge_candidates([(d1, k), (d2, k)], thr=0.05, max_n=100)
+    assert d[:, 4].tolist() == [0.95, 0.2]
+    d, _ = P.merge_candidates([(d1, k), (d2, k)], thr=0.05, max_n=1)
+    assert len(d) == 1

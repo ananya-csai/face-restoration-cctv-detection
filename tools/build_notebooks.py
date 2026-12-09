@@ -812,10 +812,233 @@ for unit, g in man.groupby('unit'):
     zp = FIX / f'fix_{unit}.zip'
     with zipfile.ZipFile(zp, 'w') as z:
         z.write(PKG / 'labels.txt', 'labels.txt')
+        z.write(PKG / 'labels.txt', 'labels/labels.txt')   # makesense needs it next to the .txt files
         for n in names:
             z.write(PKG / 'images' / n, f'images/{n}')
             z.write(PKG / 'labels' / (n[:-4] + '.txt'), f'labels/{n[:-4]}.txt')
     print(unit, len(names), 'frames to fix ->', zp.name)
+'''),
+]
+
+# --------------------------------------------------------------------------- 08
+NB["08_chokepoint_merge.ipynb"] = [
+    md("""
+# 08 — ChokePoint: merge pass 1 (OK) and pass 2 (makesense fixes) into the final boxes
+
+Needs: `review_pass1.csv` (notebook 07) and every `done_*.zip` from makesense.ai in
+Drive `outputs/chokepoint_annot/reviewed/`. CPU is enough.
+
+Writes Drive `outputs/chokepoint_annot/final_v1/` (`labels/*.txt`, `labels.txt`,
+`gt_final_v1.csv`, `merge_report.json`) and shows the frames whose boxes changed.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import io, json, zipfile, shutil, cv2, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import colab, chokepoint as cp
+
+dirs = colab.drive_dirs()
+A = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+man = pd.read_csv(PKG / 'manifest_v1.csv', dtype={'frame': str, 'person': str})
+dec = cp.load_review(A / 'review_pass1.csv')
+fixed = {}
+for zp in sorted((A / 'reviewed').glob('*.zip')):
+    with zipfile.ZipFile(zp) as z:
+        names = [n for n in z.namelist() if n.endswith('.txt') and Path(n).name != 'labels.txt']
+        for n in names:
+            fixed[Path(n).stem] = z.read(n).decode()
+    print(zp.name, len(names), 'label files')
+final, rep = cp.merge_reviewed(man, dec, PKG / 'labels', fixed)
+print(json.dumps({k: (v if isinstance(v, int) else len(v)) for k, v in rep.items()}, indent=1))
+for k in ('unit_without_export', 'not_reviewed', 'extra_in_export'):
+    if rep[k]:
+        print(f'PROBLEM - {k}:', rep[k][:10])
+if rep['fix_now_empty']:
+    print('Fix frames that now have NO boxes (check this is intended):', rep['fix_now_empty'])
+'''),
+    code(r'''
+# Write the final labels and a summary table
+assert not rep['unit_without_export'] and not rep['not_reviewed'], 'fix the problems above first'
+OUTF = A / 'final_v1'
+if OUTF.exists():
+    shutil.rmtree(OUTF)
+(OUTF / 'labels').mkdir(parents=True)
+shutil.copy(PKG / 'labels.txt', OUTF / 'labels.txt')
+rows = []
+for r in man.to_dict('records'):
+    stem = Path(r['image']).stem
+    (OUTF / 'labels' / f'{stem}.txt').write_text(final[stem])
+    b, c = cp.from_yolo(final[stem], 800, 600)
+    faces_h = b[c == 0, 3] - b[c == 0, 1]
+    rows.append({'image': r['image'], 'unit': r['unit'], 'split': r['split'], 'kind': r['kind'],
+                 'person': r['person'], 'pass': r['pass'], 'decision': dec[r['image']],
+                 'n_face': int((c == 0).sum()), 'n_ignore': int((c == 1).sum()),
+                 'min_face_h': float(faces_h.min()) if len(faces_h) else None})
+gt = pd.DataFrame(rows)
+gt.to_csv(OUTF / 'gt_final_v1.csv', index=False)
+(OUTF / 'merge_report.json').write_text(json.dumps(rep, indent=1))
+print(gt.groupby(['split', 'unit']).agg(frames=('image', 'size'), faces=('n_face', 'sum'), ignore=('n_ignore', 'sum'),
+                                        empty_frames=('n_face', lambda x: int((x == 0).sum()))))
+print('saved to', OUTF)
+'''),
+    code(r'''
+# Look at 8 frames that were fixed (pink = face, orange = ignore)
+import matplotlib.pyplot as plt
+show = [r.image for r in man.itertuples() if dec[r.image] == 'fix'][:8]
+tiles = []
+for n in show:
+    img = cv2.imread(str(PKG / 'images' / n))
+    b, c = cp.from_yolo(final[Path(n).stem], 800, 600)
+    for bb, cc in zip(b.astype(int), c):
+        cv2.rectangle(img, tuple(bb[:2]), tuple(bb[2:]), (180, 105, 255) if cc == 0 else (0, 165, 255), 2)
+    tiles.append(cv2.resize(img, (400, 300)))
+while len(tiles) % 4:
+    tiles.append(np.zeros((300, 400, 3), np.uint8))
+grid = np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)])
+plt.figure(figsize=(20, 5 * len(tiles) // 4)); plt.imshow(grid[..., ::-1]); plt.axis('off'); plt.show()
+'''),
+]
+
+# --------------------------------------------------------------------------- 09
+NB["09_pilot.ipynb"] = [
+    md("""
+# 09 — Pilot: all pipelines on 48 validation images (GPU)
+
+Purpose (DECISIONS v0.4 → v1.0): measure the real cost per image, check every pipeline
+end to end, find conditions where all pipelines fail (floor effects), and compare the two
+P3 candidate modes before the protocol is frozen. **Validation images only** — the 600
+test images are not touched.
+
+- 48 images of the `wider_subset_v2` val split (12 per face-size bin, seed 2026)
+- all 14 conditions; arms P0, P1, P2, P3-GFPGAN, P3-CodeFormer (w=0.5); LL (Zero-DCE)
+  on the low-light conditions
+- P3 candidates: union of both detectors (score ≥ 0.05, max 100); extra comparison with
+  "own" candidates on `s4_blur` and `s4_compound`
+- fp16 check for the face restorers on 6 images
+
+Resumable: if Colab disconnects, run all again. Expected 40–70 min on a T4.
+Outputs on Drive `outputs/pilot/`.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import json, time, cv2, numpy as np, pandas as pd, torch
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, evaluate, pipeline, restore, runlog, wider_official
+
+assert torch.cuda.is_available(), 'This notebook needs a GPU runtime (T4).'
+dirs = colab.drive_dirs()
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+GT = {r['image_id']: r for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+OUT = dirs['outputs'] / 'pilot'; OUT.mkdir(parents=True, exist_ok=True)
+pm = OUT / 'pilot_images.csv'
+if pm.exists():
+    pick = pd.read_csv(pm)
+else:
+    pick = (sub[sub.split == 'val'].groupby('bin', group_keys=False)
+            .apply(lambda g: g.sample(12, random_state=2026)).reset_index(drop=True))
+    pick.to_csv(pm, index=False)
+print(pick.groupby('bin').size().to_dict(), 'faces:', int(pick.n_faces.sum()))
+
+sync = torch.cuda.synchronize
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in ('retinaface_r50', 'scrfd_10g')}
+print({n: getattr(d, 'providers', 'torch') for n, d in DET.items()})
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights'])}
+'''),
+    code(r'''
+# Run the pilot (resumable)
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5')
+def run_block(conds, mode, arms, tag):
+    for cond in conds:
+        log = OUT / tag / f'{cond}.jsonl'
+        done = runlog.done_ids(log)
+        extra = ('LL_P0', 'LL_P1') if 'lowlight' in cond and mode == 'union' else ()
+        for r in tqdm([r for r in pick.itertuples() if r.image_id not in done], desc=f'{tag} {cond}'):
+            img = cv2.imread(str(W['images'] / r.file))
+            o = pipeline.run_image(img, cond, r.image_id, DET, MODELS, arms=arms + extra,
+                                   cand_mode=mode, sync=sync)
+            runlog.append(log, {'image_id': r.image_id, 'params': o['params'], 'ms': o['ms'],
+                                'n_cands': {k: len(v) for k, v in o['cands'].items()},
+                                'cands': {k: v for k, v in o['cands'].items()},
+                                'dets': {f'{a}|{d}': v for (a, d), v in o['dets'].items()}})
+t0 = time.time()
+run_block(degrade.CONDITIONS, 'union', ARMS, 'union')
+run_block(['s4_blur', 's4_compound'], 'own', ('P1', 'P3_gfpgan'), 'own')
+print(f'done in {(time.time() - t0) / 60:.1f} min; peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GB')
+'''),
+    code(r'''
+# fp16 check for the face restorers (speed and output difference) on 6 images, s4_blur
+rows = []
+for r in list(pick.itertuples())[:6]:
+    img = cv2.imread(str(W['images'] / r.file))
+    lr, _ = degrade.degrade(img, 's4_blur', r.image_id)
+    p1 = cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC)
+    c = [DET[n].detect(p1, 0.05) for n in DET]
+    d, k = pipeline.merge_candidates(c, 0.05)
+    for name in ('gfpgan', 'codeformer'):
+        res = {}
+        for fp16 in (False, True):
+            sync(); t = time.perf_counter()
+            res[fp16] = restore.restore_candidates(p1, k, MODELS[name], fp16=fp16)
+            sync(); rows.append({'image': r.image_id, 'model': name, 'fp16': fp16, 'n': len(k),
+                                 'ms': 1e3 * (time.perf_counter() - t)})
+        rows[-1]['mean_abs_diff'] = float(np.abs(res[True].astype(int) - res[False]).mean())
+fp = pd.DataFrame(rows); fp.to_csv(OUT / 'fp16_check.csv', index=False)
+display(fp.groupby(['model', 'fp16']).agg(ms=('ms', 'median'), cands=('n', 'median'), diff=('mean_abs_diff', 'max')))
+'''),
+    code(r'''
+# Results: AP50 per condition x pipeline x detector (48 val images), timing, candidates
+gts = [GT[i] for i in pick.image_id]
+rows, trows = [], []
+for cond in degrade.CONDITIONS:
+    s = int(cond[1])
+    R = runlog.read(OUT / 'union' / f'{cond}.jsonl')
+    keys = sorted({k for r in R for k in r['dets']})
+    for k in keys:
+        D = {r['image_id']: np.asarray(r['dets'][k], float).reshape(-1, 5) for r in R}
+        e = evaluate.evaluate(D, gts, 0.5, size_scale=s)
+        arm, det = k.split('|')
+        row = {'cond': cond, 'arm': arm, 'det': det, 'AP50': e['all']['ap']}
+        row |= {f'AP50 {b}': e[b]['ap'] for b in evaluate.SIZE_BINS}
+        rows.append(row)
+    for r in R:
+        trows.append({'cond': cond, **{f'ms {k}': v for k, v in r['ms'].items()}, 'n_cands': r['n_cands'].get('union', 0)})
+res = pd.DataFrame(rows); res.to_csv(OUT / 'pilot_ap50.csv', index=False)
+tim = pd.DataFrame(trows); tim.to_csv(OUT / 'pilot_timing.csv', index=False)
+for det in DET:
+    print(f'\n=== AP50, {det} (48 val images) ===')
+    display(res[res.det == det].pivot(index='cond', columns='arm', values='AP50').round(3))
+floor = res.groupby('cond').AP50.max()
+print('conditions where every pipeline has AP50 < 0.10:', floor[floor < 0.10].to_dict())
+'''),
+    code(r'''
+# Cost per image (median over images, ms) and estimate for the full study
+per_img = tim.drop(columns=['cond']).median().round(1)
+print(per_img.to_string())
+tot = tim.drop(columns=['n_cands']).groupby('cond').sum(numeric_only=True).sum(axis=1) / len(pick)
+print('\nmean total seconds per image per condition (all arms, both detectors):')
+print((tot / 1000).round(2).to_string())
+full_h = (tot / 1000).sum() * 800 / 3600
+print(f'\nestimate, WIDER 800 images x 14 conditions: {full_h:.1f} GPU hours (+ CodeFormer w sweep, DARK FACE, ChokePoint)')
+print('candidates per image (union):', tim.n_cands.describe().round(1).to_dict())
+# own vs union candidates, P3-GFPGAN AP50
+for cond in ['s4_blur', 's4_compound']:
+    Ro = runlog.read(OUT / 'own' / f'{cond}.jsonl'); Ru = runlog.read(OUT / 'union' / f'{cond}.jsonl')
+    for det in DET:
+        k = f'P3_gfpgan|{det}'
+        ap = {m: evaluate.evaluate({r['image_id']: np.asarray(r['dets'][k], float).reshape(-1, 5) for r in RR},
+                                   gts, 0.5, size_scale=4, bins=None)['all']['ap'] for m, RR in (('own', Ro), ('union', Ru))}
+        print(cond, det, 'P3-GFPGAN AP50 own %.3f | union %.3f' % (ap['own'], ap['union']))
 '''),
 ]
 

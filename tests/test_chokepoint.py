@@ -85,3 +85,15 @@ def test_review_flags_order_and_save(tmp_path):
     p = tmp_path / "rev.csv"
     cp.save_review(p, {"v_a.jpg": "ok", "v_b.jpg": "fix", "t_a.jpg": ""})
     assert cp.load_review(p) == {"v_a.jpg": "ok", "v_b.jpg": "fix"}
+
+
+def test_merge_reviewed(tmp_path):
+    (tmp_path / "U1_0001.txt").write_text("0 0.5 0.5 0.1 0.1\n")
+    (tmp_path / "U1_0002.txt").write_text("0 0.2 0.2 0.1 0.1\n")
+    man = pd.DataFrame({"image": ["U1_0001.jpg", "U1_0002.jpg", "U1_0003.jpg", "U2_0001.jpg"],
+                        "unit": ["U1", "U1", "U1", "U2"]})
+    dec = {"U1_0001.jpg": "ok", "U1_0002.jpg": "fix", "U1_0003.jpg": "fix", "U2_0001.jpg": "fix"}
+    final, rep = cp.merge_reviewed(man, dec, tmp_path, {"U1_0002": "1 0.2 0.2 0.1 0.1\n"})
+    assert final["U1_0001"].startswith("0 0.5") and final["U1_0002"].startswith("1 ")
+    assert final["U1_0003"] == "" and rep["fix_now_empty"] == ["U1_0003"]
+    assert rep["unit_without_export"] == ["U2_0001"] and rep["ok"] == 1

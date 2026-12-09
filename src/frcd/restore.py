@@ -169,19 +169,26 @@ class FaceRestorer:
         self.net = net.eval().to(self.device)
 
     @torch.no_grad()
-    def __call__(self, faces: list[np.ndarray], w: float = 0.5) -> list[np.ndarray]:
+    def __call__(self, faces: list[np.ndarray], w: float = 0.5, batch: int = 8,
+                 fp16: bool = False) -> list[np.ndarray]:
         """faces: list of 512x512 BGR uint8 crops. w: CodeFormer fidelity weight
-        (0 = most hallucination, 1 = closest to input); GFPGAN uses its default 0.5."""
+        (0 = most hallucination, 1 = closest to input); GFPGAN uses its default 0.5.
+        Crops are processed `batch` at a time; fp16 uses autocast on the GPU (speed
+        only; checked against fp32 in the pilot before use)."""
         out = []
-        for f in faces:
-            x = torch.from_numpy(f[..., ::-1].astype(np.float32) / 255.0).permute(2, 0, 1)[None]
+        use_amp = fp16 and self.device.type == "cuda"
+        for i in range(0, len(faces), batch):
+            chunk = np.stack([f[..., ::-1] for f in faces[i:i + batch]]).astype(np.float32) / 255.0
+            x = torch.from_numpy(chunk).permute(0, 3, 1, 2).contiguous()
             x = ((x - 0.5) / 0.5).to(self.device)
-            if self.name == "gfpgan":
-                y = self.net(x, return_rgb=False, weight=0.5)[0]
-            else:
-                y = self.net(x, w=w, adain=True)[0]
-            y = ((y.clamp(-1, 1) + 1) / 2)[0].permute(1, 2, 0).float().cpu().numpy()
-            out.append((y[..., ::-1] * 255.0).round().astype(np.uint8))
+            with torch.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+                if self.name == "gfpgan":
+                    # fixed noise maps stored in the official weights (reproducible, batch-independent)
+                    y = self.net(x, return_rgb=False, weight=0.5, randomize_noise=False)[0]
+                else:
+                    y = self.net(x, w=w, adain=True)[0]
+            y = ((y.float().clamp(-1, 1) + 1) / 2).permute(0, 2, 3, 1).cpu().numpy()
+            out += [(im[..., ::-1] * 255.0).round().astype(np.uint8) for im in y]
         return out
 
 
@@ -221,12 +228,12 @@ def paste_faces(img: np.ndarray, faces: list[np.ndarray], mats: list[np.ndarray]
 
 
 def restore_candidates(img: np.ndarray, kps: np.ndarray, restorer: FaceRestorer,
-                       w: float = 0.5) -> np.ndarray:
+                       w: float = 0.5, **kw) -> np.ndarray:
     """P3 core: align candidates, restore, paste back. kps: (N,5,2)."""
     if len(kps) == 0:
         return img.copy()
     crops, mats = align_faces(img, kps)
-    return paste_faces(img, restorer(crops, w=w), mats)
+    return paste_faces(img, restorer(crops, w=w, **kw), mats)
 
 
 # ------------------------------------------------------------------- Zero-DCE

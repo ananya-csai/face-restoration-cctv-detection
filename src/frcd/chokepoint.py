@@ -202,3 +202,43 @@ def save_review(path: str | Path, decisions: dict[str, str]) -> None:
     tmp = Path(str(path) + ".part")
     pd.DataFrame(rows, columns=REVIEW_COLS).to_csv(tmp, index=False)
     tmp.replace(path)
+
+
+def merge_reviewed(manifest: pd.DataFrame, decisions: dict[str, str], draft_dir: str | Path,
+                   fixed: dict[str, str]) -> tuple[dict[str, str], dict]:
+    """Final labels: OK frames keep their draft, Fix frames take the makesense export.
+
+    fixed: {image stem: YOLO text} from the exported zips. makesense writes no file
+    for an image whose boxes were all deleted, so a Fix frame of a unit that has an
+    export but no file for that image means "no boxes". A Fix frame whose unit has
+    no export at all is an error (reported, not guessed).
+    """
+    draft_dir = Path(draft_dir)
+    stems_by_unit: dict[str, set] = {}
+    for st in fixed:
+        u = st.rsplit("_", 1)[0]
+        stems_by_unit.setdefault(u, set()).add(st)
+    final, rep = {}, {"ok": 0, "fix_from_export": 0, "fix_now_empty": [], "unit_without_export": [],
+                      "not_reviewed": [], "extra_in_export": []}
+    manifest_stems = set()
+    for r in manifest.itertuples():
+        stem = Path(r.image).stem
+        manifest_stems.add(stem)
+        dec = decisions.get(r.image, "")
+        if dec == "ok":
+            p = draft_dir / f"{stem}.txt"
+            final[stem] = p.read_text() if p.exists() else ""
+            rep["ok"] += 1
+        elif dec == "fix":
+            if stem in fixed:
+                final[stem] = fixed[stem]
+                rep["fix_from_export"] += 1
+            elif r.unit in stems_by_unit:
+                final[stem] = ""
+                rep["fix_now_empty"].append(stem)
+            else:
+                rep["unit_without_export"].append(stem)
+        else:
+            rep["not_reviewed"].append(stem)
+    rep["extra_in_export"] = sorted(set(fixed) - manifest_stems)
+    return final, rep

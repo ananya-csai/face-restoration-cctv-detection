@@ -1,0 +1,156 @@
+"""Run every pipeline (P0, P1, P2, P3, LL) on one degraded image.
+
+All detections are returned in the coordinates of the ORIGINAL (clean) image,
+so they can be scored against the original ground truth. Evaluation by
+effective face size divides box heights by the scale s (evaluate.py).
+
+Pipelines (DECISIONS.md §3):
+  P0   detect on the low-resolution image, boxes mapped back by s
+  P1   bicubic x s, detect (resolution control)
+  P2   Real-ESRGAN x s, detect
+  P3_* P1 image -> candidates (score >= cand_thr) -> align with 5 landmarks ->
+       face restorer -> paste back -> detect on the full image
+  LL_* Zero-DCE on the low-resolution image, then P0 / P1 (low-light conditions)
+
+Candidate mode for P3:
+  "own"   each detector restores its own candidates (protocol v0.4 wording)
+  "union" candidates of both detectors merged (NMS IoU 0.5, higher score keeps
+          its landmarks), restored once, and the SAME restored image is given to
+          both detectors (proposed for v1.0: half the cost, identical inputs).
+"""
+
+from __future__ import annotations
+
+import time
+
+import cv2
+import numpy as np
+
+from . import boxes as B
+from .degrade import degrade, parse_condition
+
+
+def _tick(sync):
+    if sync:
+        sync()
+    return time.perf_counter()
+
+
+def _to_orig(dets: np.ndarray, kps: np.ndarray | None, fx: float, fy: float):
+    d = np.asarray(dets, float).reshape(-1, 5).copy()
+    d[:, [0, 2]] *= fx
+    d[:, [1, 3]] *= fy
+    k = None
+    if kps is not None and len(kps):
+        k = np.asarray(kps, float).reshape(-1, 5, 2).copy()
+        k[..., 0] *= fx
+        k[..., 1] *= fy
+    return d, k
+
+
+def merge_candidates(cands: list[tuple[np.ndarray, np.ndarray]], thr: float,
+                     max_n: int = 100, iou: float = 0.5):
+    """cands: [(dets (N,5), kps (N,5,2)), ...] in the same image. Keeps score >= thr,
+    removes duplicates across detectors (greedy NMS), returns at most max_n
+    (highest scores first): (dets, kps)."""
+    D = [np.asarray(d, float).reshape(-1, 5) for d, _ in cands]
+    K = [np.asarray(k, float).reshape(-1, 5, 2) for _, k in cands]
+    d = np.concatenate(D) if D else np.zeros((0, 5))
+    k = np.concatenate(K) if K else np.zeros((0, 5, 2))
+    keep = d[:, 4] >= thr
+    d, k = d[keep], k[keep]
+    order = np.argsort(-d[:, 4], kind="stable")
+    d, k = d[order], k[order]
+    sel = []
+    for i in range(len(d)):
+        if sel and B.iou_matrix(d[i:i + 1, :4], d[sel, :4]).max() >= iou:
+            continue
+        sel.append(i)
+        if len(sel) >= max_n:
+            break
+    return d[sel], k[sel]
+
+
+def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
+              arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
+              cand_mode: str = "union", cand_thr: float = 0.05, max_cands: int = 100,
+              score_thr: float = 0.02, sync=None) -> dict:
+    """Returns {"params", "ms": {...}, "cands": {...}, "dets": {(arm, detector): (N,5)}}.
+
+    detectors: {name: detector with .detect(img, thr) -> (dets, kps)}
+    models: {"esr2"/"esr4": RealESRGAN, "gfpgan"/"codeformer": FaceRestorer, "zerodce": ZeroDCE}
+    """
+    H, W = img.shape[:2]
+    s, _ = parse_condition(cond)
+    lr, params = degrade(img, cond, image_id)
+    h, w = lr.shape[:2]
+    out = {"params": params, "ms": {}, "cands": {}, "dets": {}, "lr_hw": (h, w)}
+
+    def detect_all(arm, im):
+        fx, fy = W / im.shape[1], H / im.shape[0]
+        res = {}
+        for name, det in detectors.items():
+            t0 = _tick(sync)
+            d, k = det.detect(im, score_thr)
+            out["ms"][f"{arm}|{name}"] = 1e3 * (_tick(sync) - t0)
+            d, k = _to_orig(d, k, fx, fy)
+            out["dets"][(arm, name)] = d
+            res[name] = (d, k, fx, fy)
+        return res
+
+    if "P0" in arms:
+        detect_all("P0", lr)
+
+    t0 = _tick(sync)
+    p1 = cv2.resize(lr, (w * s, h * s), interpolation=cv2.INTER_CUBIC)
+    out["ms"]["bicubic"] = 1e3 * (_tick(sync) - t0)
+    p1_res = detect_all("P1", p1)
+
+    if "P2" in arms:
+        t0 = _tick(sync)
+        p2 = models[f"esr{s}"](lr)
+        out["ms"]["realesrgan"] = 1e3 * (_tick(sync) - t0)
+        detect_all("P2", p2)
+
+    p3_arms = [a for a in arms if a.startswith("P3_")]
+    if p3_arms:
+        # candidates in P1-image pixel coordinates
+        own = {}
+        for name, (d, k, fx, fy) in p1_res.items():
+            dd = d.copy(); dd[:, [0, 2]] /= fx; dd[:, [1, 3]] /= fy
+            kk = k.copy() if k is not None else np.zeros((0, 5, 2))
+            if len(kk):
+                kk[..., 0] /= fx; kk[..., 1] /= fy
+            own[name] = (dd, kk)
+        if cand_mode == "union":
+            groups = {"union": merge_candidates(list(own.values()), cand_thr, max_cands)}
+        else:
+            groups = {n: merge_candidates([own[n]], cand_thr, max_cands) for n in own}
+        for g, (cd, ck) in groups.items():
+            out["cands"][g] = cd   # P1-image pixels; kept for H7 features
+        for arm in p3_arms:
+            restorer_name = arm.split("_")[1]
+            wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
+            restorer = models[restorer_name]
+            for g, (cd, ck) in groups.items():
+                t0 = _tick(sync)
+                from .restore import restore_candidates
+                p3 = restore_candidates(p1, ck, restorer, w=wgt)
+                out["ms"][f"{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
+                targets = detectors if g == "union" else {g: detectors[g]}
+                fx, fy = W / p3.shape[1], H / p3.shape[0]
+                for name, det in targets.items():
+                    t0 = _tick(sync)
+                    d, _ = det.detect(p3, score_thr)
+                    out["ms"][f"{arm}|{name}"] = 1e3 * (_tick(sync) - t0)
+                    out["dets"][(arm, name)] = _to_orig(d, None, fx, fy)[0]
+
+    if any(a.startswith("LL") for a in arms) and "zerodce" in models:
+        t0 = _tick(sync)
+        ll = models["zerodce"](lr)
+        out["ms"]["zerodce"] = 1e3 * (_tick(sync) - t0)
+        if "LL_P0" in arms:
+            detect_all("LL_P0", ll)
+        if "LL_P1" in arms:
+            detect_all("LL_P1", cv2.resize(ll, (w * s, h * s), interpolation=cv2.INTER_CUBIC))
+    return out
