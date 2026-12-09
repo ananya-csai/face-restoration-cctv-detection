@@ -988,6 +988,30 @@ print(json.dumps(summ, indent=1))
 diff = per_frame[(per_frame.n_first != per_frame.n_second) | (per_frame.matched != per_frame.n_first)]
 print(len(diff), 'frames differ:'); print(diff[['image_id', 'n_first', 'n_second', 'matched', 'same_class']].to_string(index=False))
 '''),
+    code(r'''
+# 5. Box size, pass 2 vs final (matched boxes), and the frames that differ
+# green = final ground truth, pink = pass 2
+import cv2, matplotlib.pyplot as plt
+NAME = {Path(n).stem: n for n in SAMPLE}
+rat = []
+for s in stems:
+    b1, _ = cp.from_yolo(first[s], 800, 600); b2, _ = cp.from_yolo(second[s], 800, 600)
+    for i, j, v in cp._greedy_match(b1, b2, 0.5):
+        rat.append({'image_id': s, 'iou': v, 'h_final': b1[i, 3] - b1[i, 1],
+                    'w2/w1': (b2[j, 2] - b2[j, 0]) / (b1[i, 2] - b1[i, 0]),
+                    'h2/h1': (b2[j, 3] - b2[j, 1]) / (b1[i, 3] - b1[i, 1])})
+rat = pd.DataFrame(rat); rat.to_csv(AG / 'box_size_ratio.csv', index=False)
+print(rat[['iou', 'h_final', 'w2/w1', 'h2/h1']].describe().round(3))
+tiles = []
+for s in diff.image_id:
+    img = cv2.imread(str(PKG / 'images' / NAME[s]))
+    for t, col in ((first[s], (0, 200, 0)), (second[s], (255, 0, 255))):
+        for bb in cp.from_yolo(t, 800, 600)[0].astype(int):
+            cv2.rectangle(img, tuple(bb[:2]), tuple(bb[2:]), col, 2)
+    tiles.append(img)
+if tiles:
+    plt.figure(figsize=(6 * len(tiles), 5)); plt.imshow(np.hstack(tiles)[..., ::-1]); plt.axis('off'); plt.show()
+'''),
 ]
 
 # --------------------------------------------------------------------------- 09
