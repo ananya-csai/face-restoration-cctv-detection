@@ -43,3 +43,25 @@ Consensus thread (core question): https://consensus.app/search/research-question
 - Not a full PRISMA protocol: one searcher, title/abstract screening, no double coding.
 - Some paywalled papers were assessed from abstract, introduction and official pages only; this is marked in the matrix where it matters.
 - "Not found" statements refer to this search only and will be re-checked before submission.
+
+## 9 Dec 2026 — refresh before writing (Claude)
+
+Searches (web): face SR/restoration improving face detection in surveillance (2025);
+blind face restoration hallucination / identity evaluation (2025); does restoration help
+object detection, evaluation studies (2024–2025); diffusion-based blind face restoration
+(2024–2025). Plus the full arXiv page of TaskGuard (2609.08011).
+
+Findings that affect the novelty wording:
+- TaskGuard (V. Pham, arXiv Sep 2026, unreviewed): restore-or-not controller for generic
+  object detection (COCO, DAWN rain), image-level, trained on Gaussian degradation. Closest
+  idea to H7. Our H7 differs: faces, super-resolution and face-prior restorers, decision per
+  candidate face, invented-face risk. TaskGuard itself reports that utility varies within an
+  image, which supports a per-region decision.
+- Underwater enhancement -> detection studies (Saleem et al., Remote Sensing 2025; Awad et
+  al., J. Imaging 2026): image quality metrics do not predict detection; effects vary per
+  image; selective enhancement proposed. So "IQA does not predict detection" (H6) and
+  "selective use" (H7) are not new in general; our claim must be limited to surveillance
+  face detection with face-prior restoration, resolution control and invented-face audit.
+- No study found (in these searches) that evaluates GFPGAN / CodeFormer / Real-ESRGAN as a
+  plug-in before face detection with a bicubic control or a false-detection audit.
+Rows 36–44 updated/added in the matrix; `candidate` rows must be verified before citing.

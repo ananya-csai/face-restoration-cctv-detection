@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / "docs" / "literature" / "literature_matrix.csv"
-STATUSES = {"cite", "citable", "removed", "do-not-cite"}
+STATUSES = {"cite", "citable", "candidate", "removed", "do-not-cite"}  # candidate = found, not yet verified
 
 
 def _rows():
@@ -35,7 +35,7 @@ def test_every_bib_entry_is_a_cite_row():
 
 def test_removed_and_unverified_rows_have_no_bib_key():
     for r in _rows():
-        if r["citation_status"] in {"removed", "do-not-cite"}:
+        if r["citation_status"] in {"removed", "do-not-cite", "candidate"}:
             assert not r["bib_key"], f"row {r['id']} must not have a bib key"
         if r["citation_status"] == "cite":
             assert r["bib_key"], f"row {r['id']} has status cite but no bib key"
