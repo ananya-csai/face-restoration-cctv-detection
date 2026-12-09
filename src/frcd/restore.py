@@ -209,7 +209,44 @@ def align_faces(img: np.ndarray, kps: np.ndarray, size: int = 512):
 
 def paste_faces(img: np.ndarray, faces: list[np.ndarray], mats: list[np.ndarray]) -> np.ndarray:
     """Inverse-warp restored faces into the image with a soft square mask
-    (facexlib's method without face parsing, upscale factor 1)."""
+    (facexlib's method without face parsing, upscale factor 1).
+
+    Each face is processed only inside its own region of the image (plus a margin
+    larger than the erode/blur kernels), which gives the same result as working on
+    the whole image (tested against `_paste_faces_full`) but is much faster when an
+    image has many candidates."""
+    h, w = img.shape[:2]
+    out = img.astype(np.float32)
+    for face, M in zip(faces, mats):
+        inv = cv2.invertAffineTransform(M)
+        fh, fw = face.shape[:2]
+        corners = np.array([[0, 0], [fw, 0], [0, fh], [fw, fh]], np.float32)
+        pts = corners @ inv[:, :2].T + inv[:, 2]
+        side = float(np.sqrt(abs(np.linalg.det(inv[:, :2])))) * max(fw, fh)
+        pad = int(side // 10) + 8                     # > 2 x edge + blur radius
+        x0, y0 = max(int(np.floor(pts[:, 0].min())) - pad, 0), max(int(np.floor(pts[:, 1].min())) - pad, 0)
+        x1, y1 = min(int(np.ceil(pts[:, 0].max())) + pad, w), min(int(np.ceil(pts[:, 1].max())) + pad, h)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        sh = inv.copy()
+        sh[:, 2] -= (x0, y0)
+        rw, rh = x1 - x0, y1 - y0
+        restored = cv2.warpAffine(face, sh, (rw, rh))
+        mask = cv2.warpAffine(np.ones(face.shape[:2], np.float32), sh, (rw, rh))
+        mask = cv2.erode(mask, np.ones((2, 2), np.uint8))
+        area = float(mask.sum())
+        if area < 1:
+            continue
+        edge = max(int(area ** 0.5) // 20, 1)
+        core = cv2.erode(mask, np.ones((2 * edge, 2 * edge), np.uint8))
+        soft = cv2.GaussianBlur(core, (2 * edge + 1, 2 * edge + 1), 0)[..., None]
+        roi = out[y0:y1, x0:x1]
+        out[y0:y1, x0:x1] = soft * restored.astype(np.float32) + (1 - soft) * roi
+    return np.clip(out, 0, 255).round().astype(np.uint8)
+
+
+def _paste_faces_full(img: np.ndarray, faces: list[np.ndarray], mats: list[np.ndarray]) -> np.ndarray:
+    """Reference version on the whole image (slow); kept for the equality test."""
     h, w = img.shape[:2]
     out = img.astype(np.float32)
     for face, M in zip(faces, mats):

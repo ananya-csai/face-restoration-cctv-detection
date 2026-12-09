@@ -54,3 +54,24 @@ def cv2_smooth(img):
     import cv2
 
     return cv2.GaussianBlur(img, (9, 9), 3)
+
+
+def test_paste_faces_roi_equals_full_image_version():
+    import time
+    import numpy as np
+    from frcd import restore as R
+    rng = np.random.default_rng(3)
+    img = (rng.random((768, 1024, 3)) * 255).astype(np.uint8)
+    tmpl = R.FFHQ_TEMPLATE_512
+    kps = []
+    for cx, cy, sc in [(500, 400, 0.05), (30, 20, 0.04), (1010, 760, 0.06), (300, 600, 0.2), (700, 100, 0.012),
+                       (512, 384, 0.8)]:
+        kps.append((tmpl - 256) * sc + [cx, cy])
+    crops, mats = R.align_faces(img, np.array(kps))
+    faces = [(rng.random(c.shape) * 255).astype(np.uint8) for c in crops]
+    t0 = time.perf_counter(); a = R.paste_faces(img, faces, mats); t1 = time.perf_counter()
+    b = R._paste_faces_full(img, faces, mats); t2 = time.perf_counter()
+    d = np.abs(a.astype(int) - b)
+    # identical up to OpenCV's fixed-point rounding in warpAffine (1 grey level, ~1% of pixels)
+    assert d.max() <= 1 and (d > 0).mean() < 0.03
+    assert (t1 - t0) < (t2 - t1)
