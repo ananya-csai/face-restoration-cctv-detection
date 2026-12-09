@@ -98,6 +98,14 @@ ChokePoint details (v0.4, after inspecting the data on 8 Dec):
   DX 0.05, DY 0.21; SCRFD W 2.13, H 2.89, DX 0.07, DY 0.23; rule used W 2.15,
   H 2.91, DX 0.06, DY 0.22 (eye-distance units). Package v1: val 100 person + 20
   empty frames; test P1E_S1 200 + 50, P2E_S1 203 + 50; 68 extra suggestions.
+- Annotation done 9 Dec by Ananya (notebooks 07, 08 + makesense.ai): pass 1 marked
+  559 frames OK and 64 Fix; all 64 corrected in makesense.ai. Final ground truth
+  `outputs/chokepoint_annot/final_v1/` (623 frames):
+  val P1E_S2_C2 120 frames, 101 faces, 1 ignore, 20 frames without a face;
+  test P1E_S1_C1 250 frames, 212 faces, 10 ignore, 50 without a face;
+  test P2E_S1_C3 (sessions .1 + .2) 253 frames, 203 faces, 44 ignore, 50 without a face.
+  Most `ignore` boxes are reflections in the outdoor glass door and the distant
+  person in P1E_S1_C1. Second-pass agreement check (10%) still to do.
   Extra suggestions: RetinaFace detections (score ≥ 0.5) not overlapping the
   annotated person. Every frame is then checked by hand. Known limitation: the
   rule and the suggestions come from the detectors being evaluated; manual
@@ -198,6 +206,7 @@ for H7. An extension that is not finished is left out of the paper.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | ChokePoint ground truth final_v1 (623 frames; 415 test faces) | Annotation pass 1 + makesense fixes merged |
 | 2026-12-09 | GFPGAN fixed noise maps; pipeline module; pilot notebook (48 val images) | Reproducibility and compute planning before the v1.0 freeze |
 | 2026-12-09 | H7 made planned; extensions E1/E2 added with the design-before-test rule (§10) | Agreed with Ananya to strengthen the contribution |
 | 2026-12-09 | Figures: no modified WIDER FACE or DARK FACE images; qualitative figures from ChokePoint. SCRFD (buffalo_l) kept | Licence terms (`docs/licences.md`, Decisions) |
