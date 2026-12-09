@@ -1,6 +1,6 @@
 # Experiment Protocol Decisions
 
-**Status:** v0.4 — direction approved by Ananya Shukla on 2026-12-06; v0.3 changes (§9) approved on 2026-12-08; v0.4 ChokePoint details (§4) added on 2026-12-09.
+**Status:** v0.5 — direction approved by Ananya Shukla on 2026-12-06; v0.3 changes (§9) approved on 2026-12-08; v0.4 ChokePoint details (§4) added on 2026-12-09.
 Protocol details below are a working draft. They are frozen (status changed to
 "Frozen v1.0" with a commit hash) after the Week-2 pilot and **before any test
 split is evaluated**.
@@ -153,6 +153,13 @@ intensity barely changed) and motion length lowered from 5–11 (too strong at
   real sets.
 - Latency per image and FPS on the Colab GPU (GPU model recorded per run).
 - Paired bootstrap 95% CIs over images (1,000 resamples).
+- Practical-significance margin (v0.5): a difference |ΔAP| < 1.0 AP point (0.01)
+  is called "no practical difference" even if its CI excludes 0; claims of help or
+  harm need the CI to lie entirely beyond ±0.01.
+- Multiple comparisons (v0.5): confirmatory tests (H1–H6) are corrected with the
+  Holm–Bonferroni method within each hypothesis family (e.g. H1 over all
+  condition × arm × detector cells); bootstrap p-values from the same resamples.
+  Everything else is reported as descriptive.
 
 ## 7. Hypotheses (fixed before test data is opened)
 
@@ -206,6 +213,7 @@ for H7. An extension that is not finished is left out of the paper.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | v0.5: practical-significance margin (±1 AP point) and Holm–Bonferroni correction per hypothesis family | Many conditions × arms × detectors; needed for a credible journal-level analysis. Decided before any test run |
 | 2026-12-09 | ChokePoint ground truth final_v1 (623 frames; 415 test faces) | Annotation pass 1 + makesense fixes merged |
 | 2026-12-09 | GFPGAN fixed noise maps; pipeline module; pilot notebook (48 val images) | Reproducibility and compute planning before the v1.0 freeze |
 | 2026-12-09 | H7 made planned; extensions E1/E2 added with the design-before-test rule (§10) | Agreed with Ananya to strengthen the contribution |

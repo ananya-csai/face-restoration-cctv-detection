@@ -118,8 +118,11 @@ per added millisecond.
 \textbf{Statistics.} Differences between pipelines are paired, because every pipeline
 sees the same images. We report 95\% confidence intervals from 1,000 bootstrap
 resamples of images; on ChokePoint we resample whole person walks, because frames of
-the same walk are not independent. All protocol decisions were written down and
-committed before the test data was used.
+the same walk are not independent. Because we compare many conditions, pipelines and
+detectors, the tests behind each hypothesis are corrected for multiple comparisons
+with the Holm--Bonferroni method. We also treat any difference smaller than one AP
+point as having no practical effect, even when it is statistically clear. All
+protocol decisions were written down and committed before the test data was used.
 
 \subsection{Implementation}\label{sec:impl}
 
