@@ -267,12 +267,14 @@ second machine running other shards), not with a smaller study.
 
 | Item | Decision rule | Status |
 | --- | --- | --- |
-| P3 candidate mode (union vs own) | Pilot: AP50 own vs union on s4_blur/s4_compound and fairness; union restores once and lets every detector see the same restored image | after pilot |
+| P3 candidate mode (union vs own) | **own (decided 9 Dec).** Pilot P3-GFPGAN AP50, own vs union: RetinaFace s4_blur 0.400 vs 0.201, s4_compound 0.115 vs 0.053; SCRFD 0.105 vs 0.113 and 0.014 vs 0.014. In union mode one detector's result depends on the other detector's candidates, which is not a plug-in system and would make a third detector's results depend on the first two. own = each detector proposes, the restorer restores, the same detector re-detects; it also gives restoration its best fair chance. Cost about +30% for P3 | fixed |
 | fp16 for face restorers | **fp32 (decided 9 Dec).** Pilot: fp16 is 1.5x (CodeFormer) and 1.3x (GFPGAN) faster with whole-image mean abs difference 0.45 / 0.12 grey levels, but that mean is diluted by the unchanged background, so the effect on the faces themselves is not shown and no AP check exists. fp32 is the models' reference precision; the saving (~25% of P3 time) does not justify an open reviewer question | fixed |
-| Conditions at the floor (all arms AP50 < 0.10) | **Kept** and reported as a floor effect (not dropped) | fixed |
+| Conditions at the floor (all arms AP50 < 0.10) | **Kept** and reported as a floor effect (not dropped). Pilot: no condition at the floor | fixed |
 | Real data (DARK FACE, ChokePoint) | No synthetic damage; P1/P2/P3 upscale by s = 2. The 1024-px input cap would undo the upscaling on these larger images, so on real data the cap is 2048 px for every arm (P0 included). Needs a check that SCRFD accepts a 2048 canvas and fits T4 memory (notebook 11) | proposed |
 | Third detector of a different family | Adds generality at low cost in union mode (only its detection time); adopt only if official weights, a usable licence and a working ONNX/PyTorch model exist | to check |
-| Compute plan | GPU hours from pilot timing; WIDER test split into shards over machines (`tools/run_study.py`, `frcd.study`) | after pilot |
+| Low-light arm | Protocol says Zero-DCE before P0/P1/P3 but the pilot code ran only LL_P0/LL_P1. **Fixed: full factorial** {none, Zero-DCE} x {P0, P1, P2, P3} on the low-light conditions and DARK FACE (pilot: Real-ESRGAN was the best arm under low light and Zero-DCE lowered AP, so LL_P2/LL_P3 are needed to interpret this). Cheap: few candidates in dark images | fixed |
+| Sanity gate before the main runs | Pilot: P3-GFPGAN far below bicubic even on s2_none (SCRFD 0.606 vs 0.888). Before spending GPU hours we rule out a bug: (1) on validation, P3 restricted to candidates that match a ground-truth face vs only background candidates, which splits the drop into damaged real faces and invented faces; (2) visual check of aligned, restored and pasted faces on ChokePoint frames; (3) restoring with an identity "restorer" must reproduce P1 exactly. Main runs start only if (3) passes and (1)-(2) show no misalignment | notebook 11 |
+| Compute plan | GPU hours from pilot timing; WIDER test split into shards over machines (`tools/run_study.py`, `frcd.study`) | Pilot (union, fp32, T4): 15.5 s per image per condition, 44.6 h for WIDER 800 x 14. With own mode and the full low-light arm: about 55-60 T4-hours for WIDER, plus about 15 h for the CodeFormer w sweep, about 7 h for DARK FACE and ChokePoint; a third detector adds about 40%. Run as shards on Colab Pro and the lab GPU | fixed |
 
 ## 11. Change log
 
@@ -285,6 +287,7 @@ second machine running other shards), not with a smaller study.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | Pilot decisions: own candidate mode, all 14 conditions kept, full low-light factorial, sanity gate before main runs (§10.2) | Pilot results on 48 val images |
 | 2026-12-09 | fp32 for face restorers; ROI-based paste of restored faces (same output up to 1 grey level, ~14x faster paste) | Pilot fp16 check not conclusive for face regions; paste speed-up is engineering only |
 | 2026-12-09 | No scope cuts for compute; v1.0 checklist (§10.2); real-data scale s=2 with 2048-px cap proposed; portable sharded runner | Agreed with Ananya; compute solved with more GPU |
 | 2026-12-09 | H7 design fixed (§10.1): inputs, label, logistic + depth-2 tree, fitting on WIDER val, detection-level fusion, decision rule | Written before any test run; computed from existing logs, no extra GPU |

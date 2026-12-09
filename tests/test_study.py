@@ -30,7 +30,7 @@ def test_run_shard_is_resumable_and_merges(tmp_path):
     recs = study.read_condition(out, "t", "s2_blur")
     assert set(recs) == {"im0", "im1", "im2"}
     r = recs["im1"]
-    assert "P3_gfpgan|a" in r["dets"] and len(r["cand_blur"]["union"]) == r["n_cands"]["union"]
+    assert "P3_gfpgan|a" in r["dets"] and len(r["cand_blur"]["a"]) == r["n_cands"]["a"]
     assert study.progress_table(out, "t", ["s2_blur"], 3).percent.iloc[0] == 100.0
 
 

@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--tag", required=True)
     ap.add_argument("--conds", default="all", help="comma list or 'all'")
     ap.add_argument("--arms", default=",".join(ARMS))
-    ap.add_argument("--cand-mode", default="union", choices=["union", "own"])
+    ap.add_argument("--cand-mode", default="own", choices=["union", "own"])
     ap.add_argument("--fp16", action="store_true")
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=1)

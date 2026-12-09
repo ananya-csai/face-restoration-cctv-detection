@@ -39,7 +39,7 @@ def record(o: dict, image_id: str) -> dict:
 
 def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Path, tag: str,
               conds: list[str], detectors: dict, models: dict, arms: tuple, shard: int = 0,
-              num_shards: int = 1, cand_mode: str = "union", fp16: bool = False, sync=None,
+              num_shards: int = 1, cand_mode: str = "own", fp16: bool = False, sync=None,
               progress=None, time_budget_s: float | None = None) -> dict:
     """Run every condition on this shard's images. Returns counts per condition.
     Stops cleanly (after a finished image) when `time_budget_s` is used up."""
@@ -55,7 +55,7 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
         log = shard_log(out_dir, tag, cond, shard, num_shards)
         done = runlog.done_ids(log)
         todo = [i for i in mine if i not in done]
-        extra = ("LL_P0", "LL_P1") if "lowlight" in cond else ()
+        extra = tuple("LL_" + a for a in arms) if "lowlight" in cond else ()
         it = progress(todo, desc=f"{tag} {cond} [{shard}/{num_shards}]") if progress else todo
         n = 0
         for image_id in it:

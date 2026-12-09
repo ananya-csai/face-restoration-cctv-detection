@@ -90,18 +90,24 @@ def candidate_blur(img: np.ndarray, boxes: np.ndarray, size: int = 64) -> list[f
 
 def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
               arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
-              cand_mode: str = "union", cand_thr: float = 0.05, max_cands: int = 100,
+              cand_mode: str = "own", cand_thr: float = 0.05, max_cands: int = 100,
               score_thr: float = 0.02, sync=None, fp16: bool = False) -> dict:
     """Returns {"params", "ms": {...}, "cands": {...}, "dets": {(arm, detector): (N,5)}}.
 
     detectors: {name: detector with .detect(img, thr) -> (dets, kps)}
     models: {"esr2"/"esr4": RealESRGAN, "gfpgan"/"codeformer": FaceRestorer, "zerodce": ZeroDCE}
+    Arms with the prefix "LL_" (LL_P0, LL_P1, LL_P2, LL_P3_*) apply Zero-DCE to the
+    degraded image first and then the same pipeline (v1.0: full low-light factorial).
+    cand_mode "own" (v1.0 default): each detector restores its own candidates and
+    re-detects on its own restored image; "union": both detectors' candidates are
+    merged and restored once.
     """
     H, W = img.shape[:2]
     s, _ = parse_condition(cond)
     lr, params = degrade(img, cond, image_id)
     h, w = lr.shape[:2]
     out = {"params": params, "ms": {}, "cands": {}, "dets": {}, "lr_hw": (h, w)}
+    from .restore import restore_candidates
 
     def detect_all(arm, im):
         fx, fy = W / im.shape[1], H / im.shape[0]
@@ -115,24 +121,26 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             res[name] = (d, k, fx, fy)
         return res
 
-    if "P0" in arms:
-        detect_all("P0", lr)
-
-    t0 = _tick(sync)
-    p1 = cv2.resize(lr, (w * s, h * s), interpolation=cv2.INTER_CUBIC)
-    out["ms"]["bicubic"] = 1e3 * (_tick(sync) - t0)
-    p1_res = detect_all("P1", p1)
-
-    if "P2" in arms:
-        t0 = _tick(sync)
-        p2 = models[f"esr{s}"](lr)
-        out["ms"]["realesrgan"] = 1e3 * (_tick(sync) - t0)
-        detect_all("P2", p2)
-
-    p3_arms = [a for a in arms if a.startswith("P3_")]
-    if p3_arms:
-        # candidates in P1-image pixel coordinates
-        own = {}
+    def branch(pre: str, base: np.ndarray, sub: list[str]):
+        """P0..P3 on `base` (the degraded image, or its Zero-DCE version); arm names get `pre`."""
+        if "P0" in sub:
+            detect_all(pre + "P0", base)
+        p3_arms = [a for a in sub if a.startswith("P3_")]
+        if "P1" not in sub and not p3_arms and pre:
+            p1_res = None
+        else:
+            t0 = _tick(sync)
+            p1 = cv2.resize(base, (w * s, h * s), interpolation=cv2.INTER_CUBIC)
+            out["ms"][pre + "bicubic"] = 1e3 * (_tick(sync) - t0)
+            p1_res = detect_all(pre + "P1", p1)
+        if "P2" in sub:
+            t0 = _tick(sync)
+            p2 = models[f"esr{s}"](base)
+            out["ms"][pre + "realesrgan"] = 1e3 * (_tick(sync) - t0)
+            detect_all(pre + "P2", p2)
+        if not p3_arms:
+            return
+        own = {}   # candidates in P1-image pixel coordinates
         for name, (d, k, fx, fy) in p1_res.items():
             dd = d.copy(); dd[:, [0, 2]] /= fx; dd[:, [1, 3]] /= fy
             kk = k.copy() if k is not None else np.zeros((0, 5, 2))
@@ -144,31 +152,29 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         else:
             groups = {n: merge_candidates([own[n]], cand_thr, max_cands) for n in own}
         for g, (cd, ck) in groups.items():
-            out["cands"][g] = cd   # P1-image pixels; kept for H7 features
-            out.setdefault("cand_blur", {})[g] = candidate_blur(p1, cd)
+            out["cands"][pre + g] = cd   # P1-image pixels; kept for H7 features
+            out.setdefault("cand_blur", {})[pre + g] = candidate_blur(p1, cd)
         for arm in p3_arms:
             restorer_name = arm.split("_")[1]
             wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
             restorer = models[restorer_name]
             for g, (cd, ck) in groups.items():
                 t0 = _tick(sync)
-                from .restore import restore_candidates
                 p3 = restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
-                out["ms"][f"{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
+                out["ms"][f"{pre}{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
                 targets = detectors if g == "union" else {g: detectors[g]}
                 fx, fy = W / p3.shape[1], H / p3.shape[0]
                 for name, det in targets.items():
                     t0 = _tick(sync)
                     d, _ = det.detect(p3, score_thr)
-                    out["ms"][f"{arm}|{name}"] = 1e3 * (_tick(sync) - t0)
-                    out["dets"][(arm, name)] = _to_orig(d, None, fx, fy)[0]
+                    out["ms"][f"{pre}{arm}|{name}"] = 1e3 * (_tick(sync) - t0)
+                    out["dets"][(pre + arm, name)] = _to_orig(d, None, fx, fy)[0]
 
-    if any(a.startswith("LL") for a in arms) and "zerodce" in models:
+    branch("", lr, [a for a in arms if not a.startswith("LL_")])
+    ll_arms = [a[3:] for a in arms if a.startswith("LL_")]
+    if ll_arms and "zerodce" in models:
         t0 = _tick(sync)
         ll = models["zerodce"](lr)
         out["ms"]["zerodce"] = 1e3 * (_tick(sync) - t0)
-        if "LL_P0" in arms:
-            detect_all("LL_P0", ll)
-        if "LL_P1" in arms:
-            detect_all("LL_P1", cv2.resize(ll, (w * s, h * s), interpolation=cv2.INTER_CUBIC))
+        branch("LL_", ll, ll_arms)
     return out

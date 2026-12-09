@@ -27,7 +27,7 @@ def test_all_arms_return_boxes_in_original_coordinates():
     models = {"esr4": lambda lr: np.repeat(np.repeat(lr, 4, 0), 4, 1),
               "gfpgan": StubRestorer(), "codeformer": StubRestorer()}
     dets = {"a": StubDet(0.9), "b": StubDet(0.8)}
-    out = P.run_image(img, "s4_none", "img1", dets, models)
+    out = P.run_image(img, "s4_none", "img1", dets, models, cand_mode="union")
     want = np.array([60, 40, 120, 80])                 # 20%-40% of the ORIGINAL 300x200 image
     assert set(out["dets"]) == {(arm, d) for arm in ("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5")
                                 for d in ("a", "b")}
@@ -52,3 +52,15 @@ def test_merge_candidates_cap_and_nms():
     assert d[:, 4].tolist() == [0.95, 0.2]
     d, _ = P.merge_candidates([(d1, k), (d2, k)], thr=0.05, max_n=1)
     assert len(d) == 1
+
+
+def test_low_light_factorial_arms():
+    img = (np.random.default_rng(0).random((120, 160, 3)) * 255).astype(np.uint8)
+    models = {"esr2": lambda lr: np.repeat(np.repeat(lr, 2, 0), 2, 1),
+              "gfpgan": StubRestorer(), "codeformer": StubRestorer(), "zerodce": lambda lr: lr}
+    dets = {"a": StubDet(0.9), "b": StubDet(0.8)}
+    arms = ("P0", "P1", "P2", "P3_gfpgan", "LL_P0", "LL_P1", "LL_P2", "LL_P3_gfpgan")
+    out = P.run_image(img, "s2_lowlight", "x", dets, models, arms=arms)
+    want = {(a, d) for a in arms for d in ("a", "b")}
+    assert set(out["dets"]) == want
+    assert set(out["cands"]) == {"a", "b", "LL_a", "LL_b"}   # own mode: per detector
