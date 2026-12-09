@@ -70,3 +70,18 @@ def test_yolo_roundtrip_and_reviewed(tmp_path):
     man = pd.DataFrame({"image": ["x_1.jpg", "x_2.jpg"]})
     recs = cp.load_reviewed(tmp_path, man)
     assert recs[0]["ignore"].tolist() == [False, True] and len(recs[1]["boxes"]) == 0
+
+
+def test_review_flags_order_and_save(tmp_path):
+    from types import SimpleNamespace as NS
+
+    r = NS(kind="person", n_from_eyes=1, n_suggested=1)
+    assert cp.review_flags(r, np.array([[0, 100, 40, 160], [300, 300, 310, 315]])) == ["suggestion", "edge", "small"]
+    assert cp.review_flags(NS(kind="empty", n_from_eyes=0, n_suggested=0), np.zeros((0, 4))) == []
+    man = pd.DataFrame({"image": ["t_a.jpg", "t_b.jpg", "v_a.jpg", "v_b.jpg"],
+                        "split": ["test", "test", "val", "val"], "unit": ["t", "t", "v", "v"]})
+    order = cp.review_order(man, {"v_b.jpg": ["edge"], "t_b.jpg": ["small"]})
+    assert order == ["v_b.jpg", "v_a.jpg", "t_b.jpg", "t_a.jpg"]
+    p = tmp_path / "rev.csv"
+    cp.save_review(p, {"v_a.jpg": "ok", "v_b.jpg": "fix", "t_a.jpg": ""})
+    assert cp.load_review(p) == {"v_a.jpg": "ok", "v_b.jpg": "fix"}

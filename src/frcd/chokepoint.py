@@ -152,3 +152,53 @@ def load_reviewed(label_dir: str | Path, manifest: pd.DataFrame, w: int = 800, h
         b, c = from_yolo(p.read_text(), w, h) if p.exists() else (np.zeros((0, 4)), np.zeros(0, int))
         out.append({"image_id": stem, "file": r.image, "boxes": b, "ignore": c == 1})
     return out
+
+
+# ------------------------------------------------------------ review pass 1
+REVIEW_COLS = ["image", "decision", "time"]
+
+
+def review_flags(row, boxes: np.ndarray, w: int = 800, h: int = 600, edge: int = 4,
+                 small_px: float = 24.0) -> list[str]:
+    """Reasons to look carefully at a draft (shown first and marked in pass 1).
+
+    row: manifest row (needs kind, n_from_eyes, n_suggested); boxes: (N,4) xyxy drafts.
+    """
+    f = []
+    if row.n_suggested > 0:
+        f.append("suggestion")
+    if row.kind == "empty" and len(boxes):
+        f.append("empty-with-box")
+    b = np.asarray(boxes, float).reshape(-1, 4)
+    if len(b) and np.any((b[:, 0] <= edge) | (b[:, 1] <= edge) | (b[:, 2] >= w - edge) | (b[:, 3] >= h - edge)):
+        f.append("edge")
+    if len(b) and np.any((b[:, 3] - b[:, 1]) < small_px):
+        f.append("small")
+    return f
+
+
+def review_order(manifest: pd.DataFrame, flags: dict[str, list[str]]) -> list[str]:
+    """Validation first, then test sequences; flagged frames first within each."""
+    m = manifest.copy()
+    m["flagged"] = m.image.map(lambda i: len(flags.get(i, [])) > 0)
+    m["split_rank"] = (m.split != "val").astype(int)
+    m = m.sort_values(["split_rank", "unit", "flagged", "image"], ascending=[True, True, False, True])
+    return m.image.tolist()
+
+
+def load_review(path: str | Path) -> dict[str, str]:
+    p = Path(path)
+    if not p.exists():
+        return {}
+    d = pd.read_csv(p)
+    return dict(zip(d.image, d.decision))
+
+
+def save_review(path: str | Path, decisions: dict[str, str]) -> None:
+    import datetime as _dt
+
+    now = _dt.datetime.now().isoformat(timespec="seconds")
+    rows = [{"image": k, "decision": v, "time": now} for k, v in sorted(decisions.items()) if v in ("ok", "fix")]
+    tmp = Path(str(path) + ".part")
+    pd.DataFrame(rows, columns=REVIEW_COLS).to_csv(tmp, index=False)
+    tmp.replace(path)

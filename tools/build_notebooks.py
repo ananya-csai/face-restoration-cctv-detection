@@ -682,6 +682,143 @@ plt.figure(figsize=(20, 5 * len(tiles) // 4)); plt.imshow(grid[..., ::-1]); plt.
 '''),
 ]
 
+# --------------------------------------------------------------------------- 07
+NB["07_chokepoint_review_pass1.ipynb"] = [
+    md("""
+# 07 — ChokePoint boxes, pass 1: quick OK / Fix review (CPU is enough)
+
+For every frame, decide only: are the draft boxes **OK** as they are, or does the frame
+**need a fix** (a box wrong, a face missing, a non-face boxed, a reflection that should be
+`ignore`)? Fixing happens later in makesense.ai, only for frames marked Fix.
+
+- Green box = drafted from ChokePoint's eye positions. Yellow box = extra suggestion.
+- Frames marked in **red** were flagged by the code (suggestion, box at the image edge,
+  small face, or an empty frame with a box) — look at those carefully.
+- **Look over the whole frame for unboxed faces**, especially far down the corridor.
+- Order: validation sequence first, then the two test sequences.
+- Every click is saved to Drive (`outputs/chokepoint_annot/review_pass1.csv`), so you can
+  stop and continue later: just run all cells again.
+
+Rules: `docs/data/chokepoint_annotation_guide.md`. When everything is reviewed, run the
+last cell to build the makesense.ai packages of frames to fix.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+import io, zipfile, cv2, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import colab, chokepoint as cp
+
+dirs = colab.drive_dirs()
+A = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+man = pd.read_csv(PKG / 'manifest_v1.csv', dtype={'frame': str, 'person': str})
+ROW = {r.image: r for r in man.itertuples()}
+BOXES, FLAGS = {}, {}
+for r in man.itertuples():
+    b, _ = cp.from_yolo((PKG / 'labels' / (r.image[:-4] + '.txt')).read_text(), 800, 600)
+    BOXES[r.image] = b
+    FLAGS[r.image] = cp.review_flags(r, b)
+ORDER = cp.review_order(man, FLAGS)
+REVIEW = A / 'review_pass1.csv'
+DEC = cp.load_review(REVIEW)
+print(len(ORDER), 'frames |', sum(bool(v) for v in FLAGS.values()), 'flagged |', len(DEC), 'already reviewed')
+'''),
+    code(r'''
+# The review screen: 6 frames per page. Click OK or Fix under each frame.
+import ipywidgets as W
+from IPython.display import display
+try:
+    from google.colab import output
+    output.enable_custom_widget_manager()
+except Exception:
+    pass
+
+PER_PAGE = 6
+state = {'page': 0}
+
+def render(name):
+    img = cv2.imread(str(PKG / 'images' / name))
+    n_eye = ROW[name].n_from_eyes
+    for j, b in enumerate(BOXES[name].astype(int)):
+        cv2.rectangle(img, tuple(b[:2]), tuple(b[2:]), (0, 255, 0) if j < n_eye else (0, 255, 255), 2)
+    ok, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    return buf.tobytes()
+
+status = W.HTML()
+grid_box = W.VBox()
+
+def refresh_status():
+    n_ok = sum(v == 'ok' for v in DEC.values()); n_fix = sum(v == 'fix' for v in DEC.values())
+    last = (len(ORDER) - 1) // PER_PAGE
+    status.value = (f"<b>Page {state['page'] + 1} / {last + 1}</b> &nbsp; reviewed {n_ok + n_fix} / {len(ORDER)} "
+                    f"&nbsp; (OK {n_ok}, Fix {n_fix})")
+
+def on_choice(name):
+    def f(change):
+        DEC[name] = {'OK': 'ok', 'Fix': 'fix'}.get(change['new'], '')
+        cp.save_review(REVIEW, DEC)
+        refresh_status()
+    return f
+
+def show_page():
+    names = ORDER[state['page'] * PER_PAGE:(state['page'] + 1) * PER_PAGE]
+    cells = []
+    for n in names:
+        flags = FLAGS[n]
+        title = W.HTML(f"<b>{n}</b> ({ROW[n].kind})" + (f" <span style='color:red'>⚑ {', '.join(flags)}</span>" if flags else ''))
+        pic = W.Image(value=render(n), format='jpg', width=560)
+        cur = {'ok': 'OK', 'fix': 'Fix'}.get(DEC.get(n, ''), '—')
+        tb = W.ToggleButtons(options=['—', 'OK', 'Fix'], value=cur, style={'button_width': '80px'})
+        tb.observe(on_choice(n), names='value')
+        cells.append(W.VBox([title, pic, tb], layout=W.Layout(margin='0 12px 18px 0')))
+    rows = [W.HBox(cells[i:i + 2]) for i in range(0, len(cells), 2)]
+    grid_box.children = rows
+    refresh_status()
+
+def go(delta=0, to=None):
+    last = (len(ORDER) - 1) // PER_PAGE
+    state['page'] = to if to is not None else min(max(state['page'] + delta, 0), last)
+    show_page()
+
+def first_unreviewed(_=None):
+    idx = next((i for i, n in enumerate(ORDER) if n not in DEC), len(ORDER) - 1)
+    go(to=idx // PER_PAGE)
+
+def all_ok_on_page(_=None):
+    for n in ORDER[state['page'] * PER_PAGE:(state['page'] + 1) * PER_PAGE]:
+        DEC.setdefault(n, 'ok')
+    cp.save_review(REVIEW, DEC); show_page()
+
+prev_b = W.Button(description='◀ Previous'); next_b = W.Button(description='Next ▶')
+jump_b = W.Button(description='First unreviewed'); okall_b = W.Button(description='Unset → OK on this page', button_style='warning')
+prev_b.on_click(lambda _: go(-1)); next_b.on_click(lambda _: go(+1))
+jump_b.on_click(first_unreviewed); okall_b.on_click(all_ok_on_page)
+display(W.VBox([status, W.HBox([prev_b, next_b, jump_b, okall_b]), grid_box, W.HBox([prev_b, next_b])]))
+first_unreviewed()
+'''),
+    code(r'''
+# When every frame is reviewed: build one makesense.ai package per sequence with the frames to fix
+DEC = cp.load_review(REVIEW)
+missing = [n for n in ORDER if n not in DEC]
+print('not reviewed yet:', len(missing))
+FIX = A / 'fix'; FIX.mkdir(exist_ok=True)
+for unit, g in man.groupby('unit'):
+    names = [n for n in g.image if DEC.get(n) == 'fix']
+    if not names:
+        continue
+    zp = FIX / f'fix_{unit}.zip'
+    with zipfile.ZipFile(zp, 'w') as z:
+        z.write(PKG / 'labels.txt', 'labels.txt')
+        for n in names:
+            z.write(PKG / 'images' / n, f'images/{n}')
+            z.write(PKG / 'labels' / (n[:-4] + '.txt'), f'labels/{n[:-4]}.txt')
+    print(unit, len(names), 'frames to fix ->', zp.name)
+'''),
+]
+
 
 def main():
     out = ROOT / "notebooks"
