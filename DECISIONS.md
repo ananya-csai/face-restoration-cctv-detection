@@ -259,6 +259,21 @@ Everything below is computed from the logs of the normal P1 and P3 runs, so H7 n
   if (a) or (b) keeps >= 80% of the recall gain of always-restore over never-restore
   while having a lower H, with bootstrap CIs.
 
+### 10.2 v1.0 freeze checklist (decided from the pilot, before any test run)
+
+Scope rule agreed with Ananya (9 Dec): **no restorer, detector, condition or test is
+dropped to save compute.** Compute is solved with more GPU (Colab Pro, lab GPU, a
+second machine running other shards), not with a smaller study.
+
+| Item | Decision rule | Status |
+| --- | --- | --- |
+| P3 candidate mode (union vs own) | Pilot: AP50 own vs union on s4_blur/s4_compound and fairness; union restores once and lets every detector see the same restored image | after pilot |
+| fp16 for face restorers | Use only if max mean abs pixel difference <= 1 grey level and pilot AP unchanged; otherwise fp32 | after pilot |
+| Conditions at the floor (all arms AP50 < 0.10) | **Kept** and reported as a floor effect (not dropped) | fixed |
+| Real data (DARK FACE, ChokePoint) | No synthetic damage; P1/P2/P3 upscale by s = 2. The 1024-px input cap would undo the upscaling on these larger images, so on real data the cap is 2048 px for every arm (P0 included). Needs a check that SCRFD accepts a 2048 canvas and fits T4 memory (notebook 11) | proposed |
+| Third detector of a different family | Adds generality at low cost in union mode (only its detection time); adopt only if official weights, a usable licence and a working ONNX/PyTorch model exist | to check |
+| Compute plan | GPU hours from pilot timing; WIDER test split into shards over machines (`tools/run_study.py`, `frcd.study`) | after pilot |
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -270,6 +285,7 @@ Everything below is computed from the logs of the normal P1 and P3 runs, so H7 n
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | No scope cuts for compute; v1.0 checklist (§10.2); real-data scale s=2 with 2048-px cap proposed; portable sharded runner | Agreed with Ananya; compute solved with more GPU |
 | 2026-12-09 | H7 design fixed (§10.1): inputs, label, logistic + depth-2 tree, fitting on WIDER val, detection-level fusion, decision rule | Written before any test run; computed from existing logs, no extra GPU |
 | 2026-12-09 | v0.6: ChokePoint agreement result; AP75 not reported on ChokePoint | Two annotation passes agree on faces (F1 0.98) but mean box IoU is 0.73 |
 | 2026-12-09 | v0.5: practical-significance margin (±1 AP point) and Holm–Bonferroni correction per hypothesis family | Many conditions × arms × detectors; needed for a credible journal-level analysis. Decided before any test run |

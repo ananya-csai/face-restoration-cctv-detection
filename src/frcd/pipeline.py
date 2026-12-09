@@ -71,10 +71,27 @@ def merge_candidates(cands: list[tuple[np.ndarray, np.ndarray]], thr: float,
     return d[sel], k[sel]
 
 
+def candidate_blur(img: np.ndarray, boxes: np.ndarray, size: int = 64) -> list[float]:
+    """H7 blur input: log(1 + variance of the Laplacian) of each grey candidate crop,
+    resized to size x size (DECISIONS 10.1). Low values = blurry."""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    H, W = g.shape[:2]
+    out = []
+    for x1, y1, x2, y2 in np.asarray(boxes, float).reshape(-1, 5)[:, :4] if len(boxes) else []:
+        x1, y1 = int(max(0, np.floor(x1))), int(max(0, np.floor(y1)))
+        x2, y2 = int(min(W, np.ceil(x2))), int(min(H, np.ceil(y2)))
+        if x2 - x1 < 2 or y2 - y1 < 2:
+            out.append(0.0)
+            continue
+        crop = cv2.resize(g[y1:y2, x1:x2], (size, size), interpolation=cv2.INTER_AREA)
+        out.append(float(np.log1p(cv2.Laplacian(crop.astype(np.float32), cv2.CV_32F).var())))
+    return out
+
+
 def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
               arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
               cand_mode: str = "union", cand_thr: float = 0.05, max_cands: int = 100,
-              score_thr: float = 0.02, sync=None) -> dict:
+              score_thr: float = 0.02, sync=None, fp16: bool = False) -> dict:
     """Returns {"params", "ms": {...}, "cands": {...}, "dets": {(arm, detector): (N,5)}}.
 
     detectors: {name: detector with .detect(img, thr) -> (dets, kps)}
@@ -128,6 +145,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             groups = {n: merge_candidates([own[n]], cand_thr, max_cands) for n in own}
         for g, (cd, ck) in groups.items():
             out["cands"][g] = cd   # P1-image pixels; kept for H7 features
+            out.setdefault("cand_blur", {})[g] = candidate_blur(p1, cd)
         for arm in p3_arms:
             restorer_name = arm.split("_")[1]
             wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
@@ -135,7 +153,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             for g, (cd, ck) in groups.items():
                 t0 = _tick(sync)
                 from .restore import restore_candidates
-                p3 = restore_candidates(p1, ck, restorer, w=wgt)
+                p3 = restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
                 out["ms"][f"{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
                 targets = detectors if g == "union" else {g: detectors[g]}
                 fx, fy = W / p3.shape[1], H / p3.shape[0]
