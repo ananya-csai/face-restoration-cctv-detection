@@ -1,0 +1,47 @@
+%% Manuscript draft -- Springer Nature LaTeX template (sn-jnl), numbered references.
+%% Draft 1, 9 Dec 2026. Red text in [brackets] = still to be written after the experiments.
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{url}
+
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+
+\raggedbottom
+
+\begin{document}
+
+\title[Face Restoration as a Plug-in for Surveillance Face Detection]{Bigger, Sharper, or Fake? A Controlled Study of Face Restoration as a Plug-in for Surveillance Face Detection}
+
+%% Author list, order and corresponding author to be confirmed with the supervisor.
+\author*[1]{\fnm{Ananya} \sur{Shukla}}\email{ananya.2427030029@muj.manipal.edu}
+\author[2]{\fnm{Shiv Ram} \sur{Dubey}}
+
+\affil*[1]{\orgdiv{Department of Computer Science and Engineering}, \orgname{Manipal University Jaipur}, \orgaddress{\city{Jaipur}, \state{Rajasthan}, \country{India}}}
+\affil[2]{\orgdiv{Computer Vision and Biometrics Lab (CVBL)}, \orgname{Indian Institute of Information Technology Allahabad}, \orgaddress{\city{Prayagraj}, \state{Uttar Pradesh}, \country{India}}}
+
+\input{sections/abstract}
+
+\keywords{Face detection, Face restoration, Super-resolution, CCTV, Surveillance, Hallucination}
+
+\maketitle
+
+\input{sections/introduction}
+\input{sections/related_work}
+\input{sections/problem}
+\input{sections/method}
+\input{sections/setup}
+\input{sections/results}
+\input{sections/limitations}
+\input{sections/conclusion}
+\input{sections/declarations}
+
+\bibliography{references}
+
+\end{document}

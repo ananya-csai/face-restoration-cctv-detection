@@ -1,0 +1,130 @@
+\section{Experimental Setup}\label{sec:setup}
+
+\subsection{Datasets}\label{sec:data}
+
+We use three datasets that cover different parts of the problem
+(Table~\ref{tab:data}). Only public data is used, and no images are redistributed.
+
+\textbf{WIDER FACE} \cite{yang2016wider}. We use the validation set, because its
+annotations are public. Faces outside the official \emph{Hard} evaluation list are
+treated as \emph{ignore}: almost all of them are smaller than 10 pixels, their boxes
+are unreliable, and after shrinking by four they would be under 3 pixels tall. From
+the 3,226 validation images we select 800 images with 1 to 60 scored faces each,
+balanced over four groups of median face height (quartiles), and split them into 200
+validation and 600 test images with the same balance (seed 2026). The selection
+contains 5,160 scored faces. Because the original image is known, WIDER FACE lets us
+control the damage exactly and compute image quality metrics against a clean
+reference.
+
+\textbf{DARK FACE} \cite{yang2020ug2}. Real night-time images with real sensor noise
+and face boxes. We use 600 of the 6,000 labelled images (150 validation, 450 test).
+No clean reference exists, so no reference-based image quality metric is computed
+on this set.
+
+\textbf{ChokePoint} \cite{wong2011chokepoint}. Video of people walking through a
+portal, recorded by surveillance-style cameras (800$\times$600 pixels, 30 frames per
+second). Its ground truth gives the eye positions of one person per frame and no face
+boxes, so we built our own boxes. A draft box was computed from the two eye
+positions with a fixed rule, whose size and offset (in units of the eye distance)
+were measured from the boxes of both detectors on 150 validation faces each. Faces of
+other visible people were suggested by RetinaFace. All 623 frames were then checked
+by hand by the first author: 559 drafts were accepted, and 64 frames were corrected in
+the makesense.ai tool, mainly to add missing faces and to mark reflections in a glass
+door and very small or hidden faces as \emph{ignore}. We take about ten frames per
+person walking through the portal, spread from far to near, from the frontal camera
+of three sequences, plus frames without any person, which serve as face-free
+controls. Frames of one video sequence never appear in both splits.
+\pending{Agreement of a second annotation pass on 10\% of the frames.}
+
+\begin{table}[t]
+\caption{Data used in this study. WIDER FACE carries our synthetic damage; DARK FACE
+and ChokePoint are real low-light and real surveillance images. ``No-face'' frames
+contain no annotated face and are used to count false detections.}
+\label{tab:data}
+\centering
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Dataset & Split & Images & Faces & No-face \\
+\midrule
+\multirow{2}{*}{WIDER FACE} & validation & 200 & 1,241 & -- \\
+ & test & 600 & 3,919 & -- \\
+\multirow{2}{*}{DARK FACE} & validation & 150 & \pending{n} & -- \\
+ & test & 450 & \pending{n} & -- \\
+\multirow{2}{*}{ChokePoint} & validation & 120 & 101 & 20 \\
+ & test & 503 & 415 & 100 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Detectors}\label{sec:detectors}
+
+We use two widely used pretrained detectors and never fine-tune them: RetinaFace with
+a ResNet-50 backbone \cite{deng2020retinaface}, from the facexlib package, and
+SCRFD-10GF \cite{guo2022scrfd}, from the insightface package. Detections are kept
+down to a score of 0.02 so that full precision--recall curves can be computed.
+
+To check that our detector code is correct, we ran RetinaFace on all 3,226 clean
+WIDER FACE validation images and scored it with a re-implementation of the official
+WIDER FACE evaluation code. The result is within 0.44 AP points of the published
+numbers (Table~\ref{tab:check}). SCRFD's published numbers were measured at a
+different input size (640 pixels), so they are not directly comparable; at the
+original image size it does better on the \emph{Hard} setting, as expected for small
+faces.
+
+\begin{table}[t]
+\caption{Detector check on all 3,226 clean WIDER FACE validation images with the
+official evaluation protocol (AP, \%). RetinaFace is compared with its published
+original-scale result; the published SCRFD result uses 640-pixel inputs and is shown
+only for reference.}
+\label{tab:check}
+\centering
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Detector & Easy & Medium & Hard \\
+\midrule
+RetinaFace-R50 (ours) & 95.38 & 93.86 & 83.99 \\
+RetinaFace-R50 (published) & 95.48 & 94.04 & 84.43 \\
+SCRFD-10GF (ours, original size) & 93.51 & 93.09 & 88.68 \\
+SCRFD-10GF (published, 640 px) & 95.40 & 94.01 & 82.80 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation protocol}\label{sec:protocol}
+
+All detections are mapped back to the original image and compared with the original
+annotations. A detection matches a face if their intersection over union (IoU) is
+at least 0.5. We report average precision (AP) at IoU 0.5 and 0.75. Faces are grouped
+by their \emph{effective} height, which is their height after shrinking:
+$<8$, 8--16, 16--32 and $\ge 32$ pixels. A detection that overlaps an \emph{ignore}
+face counts neither as correct nor as a false detection.
+
+Because a deployed system works at one threshold, we also report recall at a fixed
+number of false detections per image. The threshold is chosen on the validation split
+and used unchanged on the test split.
+
+\textbf{Invented faces.} We call a candidate a \emph{background} candidate if its IoU
+with every annotated face, including ignored ones, is below 0.3. The
+\emph{hallucination rate} is the share of background candidates whose detection score
+crosses the operating threshold after restoration but not before. On the ChokePoint
+frames without any person, every detection is false, which gives a direct measure of
+invented faces.
+
+\textbf{Quality and cost.} On WIDER FACE we compute PSNR, SSIM and LPIPS against the
+clean image, on the whole image and on face regions, and relate them to the change in
+AP (H6). We measure the time of every step on the GPU and report the accuracy gained
+per added millisecond.
+
+\textbf{Statistics.} Differences between pipelines are paired, because every pipeline
+sees the same images. We report 95\% confidence intervals from 1,000 bootstrap
+resamples of images; on ChokePoint we resample whole person walks, because frames of
+the same walk are not independent. All protocol decisions were written down and
+committed before the test data was used.
+
+\subsection{Implementation}\label{sec:impl}
+
+All experiments run on Google Colab with an NVIDIA Tesla T4 GPU, Python 3.13 and
+PyTorch \pending{version}. Restoration models use the official released weights,
+checked by SHA-256. The code, the degradation generator, the image lists, all
+parameters and our ChokePoint annotations are available at
+\url{https://github.com/ananya-csai/face-restoration-cctv-detection}.

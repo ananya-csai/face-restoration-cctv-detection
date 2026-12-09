@@ -1,0 +1,38 @@
+\section{Problem Formulation and Hypotheses}\label{sec:problem}
+
+Let $I$ be a clean image with annotated face boxes $G$. A CCTV-style degradation $D_c$
+for condition $c$ first shrinks the image by a factor $s \in \{2, 4\}$ and then adds
+one type of damage, giving a low-resolution image $L = D_c(I)$ whose size is $1/s$ of
+the original. A face detector $f$ returns scored boxes. A pipeline $P$ prepares $L$
+for the detector, and the detections $f(P(L))$ are mapped back to the coordinates of
+$I$ and compared with $G$.
+
+We compare pipelines that differ only in $P$, while $f$ and $L$ stay the same. The
+change in average precision of pipeline $P$ over detecting on $L$ directly,
+\begin{equation}
+\Delta\mathrm{AP}(P) = \mathrm{AP}\big(f(P(L)), G\big) - \mathrm{AP}\big(f(L), G\big),
+\end{equation}
+measures what $P$ adds. Because restoration also enlarges the image, we compare every
+learned restorer with bicubic upscaling by the same factor. The difference between
+the two shows what the restored details add beyond size.
+
+Before looking at any test data, we fixed the following hypotheses and how each one
+is decided:
+\begin{itemize}
+\item[H1] No restoration arm improves AP in every condition. We count the conditions
+in which the 95\% confidence interval of $\Delta\mathrm{AP}$ lies above zero.
+\item[H2] Bicubic upscaling gives most of the gain of learned super-resolution:
+$\Delta\mathrm{AP}(\text{bicubic}) \ge 0.5\,\Delta\mathrm{AP}(\text{Real-ESRGAN})$.
+This is judged only in conditions where Real-ESRGAN itself gives a clear gain
+(confidence interval above zero); other conditions are reported as not applicable.
+\item[H3] Gains are concentrated on faces between 8 and 32 pixels tall after
+degradation, and vanish or reverse below 8 pixels.
+\item[H4] Restoration helps less under compression and low light than under blur
+and downscaling alone.
+\item[H5] Face restorers raise false detections, and more so as the CodeFormer
+fidelity weight $w$ decreases.
+\item[H6] Image quality metrics (PSNR, SSIM, LPIPS) predict the change in AP only
+weakly (Spearman $|\rho| < 0.5$).
+\item[H7] A simple per-face rule based on face size, detector score and blur keeps
+most of the recall gain of always restoring while producing fewer false detections.
+\end{itemize}

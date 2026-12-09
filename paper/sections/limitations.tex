@@ -1,0 +1,14 @@
+\section{Limitations}\label{sec:limits}
+
+Our study has several limitations. Most of the controlled results come from synthetic
+damage applied to WIDER FACE images. The generator follows the order of a real camera
+and uses real video compression, but it cannot capture every property of real CCTV
+footage; DARK FACE and ChokePoint are included to check the findings on real images.
+The ChokePoint test set is small (415 faces), so its confidence intervals are wide,
+and its people walk towards the camera indoors and outdoors in one building, which
+does not cover crowded street scenes or long-range cameras. The ChokePoint boxes were
+drafted from eye positions and detector suggestions before being checked by hand by
+one annotator; the draft could still bias the boxes slightly towards what the
+detectors find. We test two detectors and a fixed set of restoration models, all
+pretrained and none fine-tuned for CCTV. Finally, all timings come from a single cloud
+GPU and will differ on edge hardware. \pending{Limitations found in the results.}

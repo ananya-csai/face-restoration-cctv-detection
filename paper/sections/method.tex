@@ -1,0 +1,122 @@
+\section{Methodology}\label{sec:method}
+
+\subsection{CCTV-style degradations}\label{sec:degradations}
+
+To control the damage exactly, we degrade clean images with a seeded generator.
+Every condition first shrinks the image by $s \in \{2, 4\}$ with area interpolation,
+which models a person standing further from the camera. It then adds one of six
+types of damage, applied in the order they happen in a real camera: optical blur,
+motion blur, low light, sensor noise and video compression. The seventh option,
+\emph{compound}, applies all of them at a milder level, which is closer to real CCTV
+footage. Together with the clean shrunk image (\emph{none}) this gives
+$2 \times 7 = 14$ conditions.
+
+Light and noise are applied in linear light (after removing a gamma of 2.2). Noise
+has a signal-dependent part and a constant read-noise part, as in real sensors.
+Compression is a real H.264 encode and decode with \texttt{libx264}. For every image
+and condition, the parameters are drawn uniformly from the ranges in
+Table~\ref{tab:degradations}, using a seed derived from the image name and the
+condition, and every drawn value is logged. The same image therefore always
+receives the same damage, in every pipeline.
+
+\begin{table}[t]
+\caption{Degradation types and parameter ranges. Every condition first shrinks the
+image by $s \in \{2, 4\}$. Blur and motion values are in pixels of the shrunk image;
+light and noise values are in linear light on a $[0,1]$ scale.}
+\label{tab:degradations}
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Factor & Parameter & Range \\
+\midrule
+none & -- & -- \\
+blur & Gaussian $\sigma$ & 0.8 -- 1.6 \\
+motion & kernel length; angle & 3 -- 7 px; 0 -- 180$^\circ$ \\
+noise & shot gain; read std & 0.002 -- 0.010; 0.010 -- 0.030 \\
+h264 & x264 CRF & 32 -- 40 \\
+lowlight & exposure; fixed noise & 0.01 -- 0.05; shot 0.002, read 0.006 \\
+\multirow{3}{*}{compound} & $\sigma$; motion length & 0.4 -- 0.8; 2 -- 4 px \\
+ & exposure; shot; read & 0.15 -- 0.35; 0.001 -- 0.004; 0.005 -- 0.012 \\
+ & x264 CRF & 26 -- 30 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\pending{Figure: one ChokePoint frame under all 14 conditions (figures use ChokePoint only).}
+
+\subsection{Pipelines}\label{sec:pipelines}
+
+Figure~\ref{fig:pipelines} shows the pipelines. All of them start from the same
+degraded image $L$ and end with the same frozen detector.
+
+\begin{itemize}
+\item \textbf{P0, no restoration.} The detector runs on $L$ itself, and the boxes are
+scaled back by $s$.
+\item \textbf{P1, bicubic.} $L$ is enlarged by $s$ with bicubic interpolation. This is
+the resolution control.
+\item \textbf{P2, Real-ESRGAN.} $L$ is enlarged by $s$ with the official Real-ESRGAN
+$\times2$ or $\times4$ model \cite{wang2021realesrgan}.
+\item \textbf{P3, face restoration.} Starting from the P1 image, the detectors are run
+with a low score threshold (0.05) to collect candidate faces. Each candidate is
+aligned to the standard $512 \times 512$ face template using the five landmarks
+(eyes, nose, mouth corners) predicted by the detector, restored with GFPGAN v1.4
+\cite{wang2021gfpgan} or CodeFormer \cite{zhou2022codeformer}, and pasted back with
+a soft-edged mask. The detector then runs on the whole image.
+\item \textbf{LL, low-light enhancement.} For the low-light conditions and for DARK
+FACE, Zero-DCE \cite{guo2020zerodce} is applied to $L$ before P0 or P1.
+\end{itemize}
+
+Three details keep the comparison fair. First, every detector sees each image at its
+own resolution: RetinaFace runs at the original input size, and SCRFD receives the
+image pasted at scale one on a square canvas of 320, 640 or 1024 pixels, so neither
+detector resizes the image internally. Without this, a detector's own resizing could
+hide or add an upscaling effect. The long side of every input is capped at 1024
+pixels in all pipelines. Second, the alignment for P3 uses the detector's own
+landmarks rather than the separate face detector packaged with GFPGAN and
+CodeFormer, so no extra detector enters the comparison. Third, GFPGAN normally adds
+fresh random noise maps on every call, so the same face can give slightly different
+outputs. We use the fixed noise maps stored in the released weights, which makes
+every result reproducible. \pending{Candidate mode: candidates of both detectors merged
+and restored once, or restored per detector -- fixed after the pilot.}
+
+CodeFormer has a fidelity weight $w \in [0, 1]$: lower values rely more on the
+learned prior and less on the input. The main runs use $w = 0.5$. To test H5 we also
+run $w = 0.2$ and $w = 0.8$ on the test images at $s = 4$.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, minimum height=8mm, align=center, inner sep=4pt},
+  pipe/.style={box, text width=44mm},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box] (clean) at (0,0) {Clean\\image $I$};
+\node[box] (deg) at (2.6,0) {Degradation $D_c$\\$\downarrow s$ + damage};
+\node[box] (lr) at (5.4,0) {Low-res\\image $L$};
+\node[pipe] (p0) at (9.6,2.1) {P0: none};
+\node[pipe] (p1) at (9.6,0.85) {P1: bicubic $\uparrow s$ (control)};
+\node[pipe] (p2) at (9.6,-0.4) {P2: Real-ESRGAN $\uparrow s$};
+\node[pipe] (p3) at (9.6,-1.9) {P3: bicubic $\uparrow s$, candidates,\\align, GFPGAN / CodeFormer,\\paste back};
+\node[box] (det) at (14.0,0) {Frozen detector\\RetinaFace / SCRFD};
+\node[box] (eval) at (17.4,0) {Boxes in original\\coordinates vs.\ $G$};
+\draw[arr] (clean) -- (deg);
+\draw[arr] (deg) -- (lr);
+\foreach \p in {p0,p1,p2,p3} { \draw[arr] (lr.east) -- (\p.west); \draw[arr] (\p.east) -- (det.west); }
+\draw[arr] (det) -- (eval);
+\end{tikzpicture}}
+\caption{The pipelines compared in this study. Only the preparation step between the
+degraded image and the frozen detector changes. P1 is the resolution control: it
+enlarges the image exactly like P2 and P3 but adds no new detail.}
+\label{fig:pipelines}
+\end{figure}
+
+\subsection{When to restore: a per-face rule}\label{sec:gate}
+
+Restoration may help some faces and harm others. We therefore test a simple rule
+that decides, for each candidate face, whether its restored version is used. The rule
+uses three inputs available at test time: the candidate's height in pixels, the
+detector's score on the bicubic image, and a blur measure of the candidate region.
+It is fitted on the validation images only, as either fixed thresholds or a logistic
+regression, and compared with always restoring and never restoring.
+\pending{Exact definition of the rule and the blur measure, fixed before any test run.}
