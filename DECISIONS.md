@@ -224,6 +224,41 @@ inputs, training data (validation/train only), parameters and comparisons — is
 written here and committed **before** it is run on any test data, exactly as
 for H7. An extension that is not finished is left out of the paper.
 
+### 10.1 H7 design (written 9 Dec 2026, before any test run; part of v1.0)
+
+Everything below is computed from the logs of the normal P1 and P3 runs, so H7 needs
+**no extra GPU run**.
+
+- **Unit:** one P3 candidate `c` (box from the bicubic image, score >= 0.05).
+- **Inputs (all available at test time):**
+  1. `log h_c`: candidate box height in pixels on the bicubic image;
+  2. `s_U(c)`: detector score of the candidate on the bicubic image;
+  3. `b_c`: blur measure = log(1 + variance of the Laplacian) of the grey candidate crop
+     on the bicubic image, resized to 64x64 (standard focus measure, cheap).
+- **Score after restoration** `s_R(c)`: highest score of a P3 detection with IoU >= 0.5
+  to `c`; 0.02 (the logging floor) if there is none.
+- **Label (did restoring this candidate help?):** candidate matched to a scored face
+  (IoU >= 0.5): y = 1 if s_R > s_U. Background candidate (IoU < 0.3 to every face,
+  ignored faces included): y = 1 if s_R < s_U. Candidates in between, or overlapping an
+  `ignore` face, are left out of fitting.
+- **Rules compared:** (a) logistic regression on the three inputs, class-balanced,
+  restore if p >= 0.5 (Eq. 7 of the paper); (b) a depth-2 decision tree on the same
+  inputs (readable thresholds); (c) always restore (= P3); (d) never restore (= P1).
+- **Fitting:** WIDER FACE validation images only (200), all 14 conditions pooled; the
+  condition is *not* an input. One rule per restorer x detector (GFPGAN, CodeFormer
+  w=0.5; RetinaFace, SCRFD). Inputs standardised with validation statistics.
+- **Applying the rule:** detection-level fusion. Inside the box of a candidate with
+  g = 1, keep the P3 detections; inside a candidate with g = 0, keep the P1
+  detections; outside all candidates, the P1 detections (P1 and P3 images are
+  identical there). Restoration is local to candidates, so this equals restoring only
+  the selected faces up to effects of context near the pasted faces (stated as a
+  limitation).
+- **Test evaluation (once, after fitting):** AP50, recall at the fixed FPPI, and
+  hallucination rate H for (a)-(d) on the 600 WIDER test images per condition, plus
+  DARK FACE and ChokePoint with the same frozen rules (no refitting). H7 is supported
+  if (a) or (b) keeps >= 80% of the recall gain of always-restore over never-restore
+  while having a lower H, with bootstrap CIs.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -235,6 +270,7 @@ for H7. An extension that is not finished is left out of the paper.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | H7 design fixed (§10.1): inputs, label, logistic + depth-2 tree, fitting on WIDER val, detection-level fusion, decision rule | Written before any test run; computed from existing logs, no extra GPU |
 | 2026-12-09 | v0.6: ChokePoint agreement result; AP75 not reported on ChokePoint | Two annotation passes agree on faces (F1 0.98) but mean box IoU is 0.73 |
 | 2026-12-09 | v0.5: practical-significance margin (±1 AP point) and Holm–Bonferroni correction per hypothesis family | Many conditions × arms × detectors; needed for a credible journal-level analysis. Decided before any test run |
 | 2026-12-09 | ChokePoint ground truth final_v1 (623 frames; 415 test faces) | Annotation pass 1 + makesense fixes merged |
