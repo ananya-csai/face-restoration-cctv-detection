@@ -103,8 +103,13 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
     merged and restored once.
     """
     H, W = img.shape[:2]
-    s, _ = parse_condition(cond)
-    lr, params = degrade(img, cond, image_id)
+    if cond.startswith("real"):
+        # real degraded data (DARK FACE: "real_lowlight_s2", ChokePoint: "real_s2"):
+        # no synthetic damage; the restoration arms upscale by s
+        s, lr, params = int(cond.rsplit("_s", 1)[1]), img, {"cond": cond}
+    else:
+        s, _ = parse_condition(cond)
+        lr, params = degrade(img, cond, image_id)
     h, w = lr.shape[:2]
     out = {"params": params, "ms": {}, "cands": {}, "dets": {}, "lr_hw": (h, w)}
     from .restore import restore_candidates

@@ -64,3 +64,26 @@ def test_low_light_factorial_arms():
     want = {(a, d) for a in arms for d in ("a", "b")}
     assert set(out["dets"]) == want
     assert set(out["cands"]) == {"a", "b", "LL_a", "LL_b"}   # own mode: per detector
+
+
+def test_p3_split_kinds_and_identity():
+    from frcd import diagnostics as D
+    from frcd.restore import IdentityRestorer
+    img = (np.random.default_rng(0).random((200, 300, 3)) * 255).astype(np.uint8)
+    gt = np.array([[60, 40, 120, 80]])           # where StubDet finds its face (original pixels)
+    out = D.p3_split(img, "s2_none", "x", StubDet(0.9), IdentityRestorer(), gt, np.array([False]))
+    assert out["n"] == {"all": 1, "face": 1, "bg": 0}
+    for k in ("P1", "P3_all", "P3_face_only", "P3_bg_only"):
+        np.testing.assert_allclose(out[k][0, :4], gt[0], atol=1.5)
+    f, b = D.candidate_kinds(np.array([[0, 0, 10, 10, 1.0], [60, 40, 120, 80, 1.0]]), gt, np.array([False]))
+    assert list(f) == [False, True] and list(b) == [True, False]
+    f, b = D.candidate_kinds(np.array([[60, 40, 120, 80, 1.0]]), gt, np.array([True]))   # ignored face
+    assert list(f) == [False] and list(b) == [False]
+
+
+def test_real_condition_has_no_damage():
+    img = (np.random.default_rng(1).random((100, 120, 3)) * 255).astype(np.uint8)
+    models = {"esr2": lambda lr: np.repeat(np.repeat(lr, 2, 0), 2, 1), "gfpgan": StubRestorer()}
+    out = P.run_image(img, "real_s2", "y", {"a": StubDet(0.9)}, models, arms=("P0", "P1", "P2", "P3_gfpgan"))
+    assert out["lr_hw"] == (100, 120)
+    np.testing.assert_allclose(out["dets"][("P0", "a")][0, :4], [24, 20, 48, 40], atol=1e-6)

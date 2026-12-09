@@ -1014,6 +1014,224 @@ if tiles:
 '''),
 ]
 
+# --------------------------------------------------------------------------- 11
+NB["11_checks_before_main_runs.ipynb"] = [
+    md("""
+# 11 — Checks before the main runs (GPU; an L4 on Colab Pro is best)
+
+Nothing here touches the 600 WIDER test images. Every part saves to Drive and can be
+re-run after a disconnect (finished images are skipped).
+
+| Part | What it checks | Pass rule (fixed before running) |
+| --- | --- | --- |
+| A | Sanity gate: P3 with an identity "restorer", and P3 restoring only real-face or only background candidates (48 pilot val images, s2_none and s4_blur) | identity within 1 AP50 point of P1 for both detectors |
+| B | Visual check of aligned, restored and pasted faces (ChokePoint) | faces sit where they belong |
+| C | Third detector YOLO5Face: official WIDER check at 640 px (all 3,226 val images), then our protocol | within 0.5 AP points of the published Easy/Medium/Hard |
+| D | Real data: DARK FACE subset (600 images, 150 val / 450 test) and ChokePoint manifest; GPU memory with the 2048-px cap | no out-of-memory error |
+
+Run all cells in order (about 1.5–2.5 h on a T4, roughly half on an L4). At the end,
+send Claude screenshots of every table and of the summary cell.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+!pip install -q thop seaborn
+import json, time, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, diagnostics, evaluate, pipeline, restore, runlog, wider_official
+
+assert torch.cuda.is_available(), 'This notebook needs a GPU runtime.'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+GT = {r['image_id']: r for r in recs}
+pick = pd.read_csv(dirs['outputs'] / 'pilot' / 'pilot_images.csv')
+OUT = dirs['outputs'] / 'checks_v1'; OUT.mkdir(parents=True, exist_ok=True)
+sync = torch.cuda.synchronize
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in ('retinaface_r50', 'scrfd_10g')}
+REST = {'identity': restore.IdentityRestorer(),
+        'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+        'codeformer': restore.FaceRestorer('codeformer', dirs['weights'])}
+SUMMARY = {}
+print(len(pick), 'pilot validation images')
+'''),
+    md("## A. Sanity gate (identity control; real faces vs background)"),
+    code(r'''
+CONDS = ['s2_none', 's4_blur']
+for det_name, det in DET.items():
+    for rname in ('identity', 'gfpgan', 'codeformer'):
+        for cond in CONDS:
+            log = OUT / 'gate' / f'{det_name}_{rname}_{cond}.jsonl'
+            done = runlog.done_ids(log)
+            for r in tqdm([r for r in pick.itertuples() if r.image_id not in done], desc=f'{det_name} {rname} {cond}'):
+                img = cv2.imread(str(W['images'] / r.file))
+                g = GT[r.image_id]
+                o = diagnostics.p3_split(img, cond, r.image_id, det, REST[rname], g['boxes'], g['ignore'], w=0.5)
+                runlog.append(log, {'image_id': r.image_id, **{k: v for k, v in o.items()}})
+'''),
+    code(r'''
+gts = [GT[i] for i in pick.image_id]
+rows = []
+for det_name in DET:
+    for rname in ('identity', 'gfpgan', 'codeformer'):
+        for cond in CONDS:
+            R = runlog.read(OUT / 'gate' / f'{det_name}_{rname}_{cond}.jsonl')
+            s = int(cond[1])
+            row = {'detector': det_name, 'restorer': rname, 'cond': cond,
+                   'cands/img': np.mean([x['n']['all'] for x in R]),
+                   'face cands/img': np.mean([x['n']['face'] for x in R]),
+                   'bg cands/img': np.mean([x['n']['bg'] for x in R])}
+            for k in ('P1', 'P3_all', 'P3_face_only', 'P3_bg_only'):
+                D = {x['image_id']: np.asarray(x[k], float).reshape(-1, 5) for x in R}
+                row[k] = evaluate.evaluate(D, gts, 0.5, size_scale=s, bins=None)['all']['ap']
+            rows.append(row)
+gate = pd.DataFrame(rows); gate.to_csv(OUT / 'gate_A.csv', index=False)
+display(gate.round(3))
+idt = gate[gate.restorer == 'identity']
+worst = float((idt.P3_all - idt.P1).abs().max())
+SUMMARY['A_identity_max_abs_diff'] = worst
+SUMMARY['A_passed'] = bool(worst <= 0.01)
+print(f'identity control: largest |P3 - P1| = {worst:.4f} ->', 'PASSED' if worst <= 0.01 else 'FAILED (send Claude this table)')
+'''),
+    md("## B. Visual check (ChokePoint validation frames, condition s4_blur, RetinaFace candidates, GFPGAN)"),
+    code(r'''
+import matplotlib.pyplot as plt
+A = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+man = pd.read_csv(PKG / 'manifest_v1.csv', dtype={'frame': str, 'person': str})
+frames = man[(man.split == 'val') & (man.kind != 'empty')].image.iloc[[5, 40, 80]].tolist()
+rows_img = []
+for n in frames:
+    img = cv2.imread(str(PKG / 'images' / n))
+    lr, _ = degrade.degrade(img, 's4_blur', Path(n).stem)
+    p1 = cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC)
+    d, k = DET['retinaface_r50'].detect(p1, 0.02)
+    d, k = pipeline.merge_candidates([(d, k)], 0.5, 1)          # the most confident face only
+    if not len(d):
+        continue
+    crops, mats = restore.align_faces(p1, k)
+    out = restore.paste_faces(p1, REST['gfpgan'](crops, w=0.5), mats)
+    x1, y1, x2, y2 = d[0, :4].astype(int); m = int(0.4 * (x2 - x1))
+    sl = (slice(max(y1 - m, 0), y2 + m), slice(max(x1 - m, 0), x2 + m))
+    a = p1[sl].copy()
+    for (px, py) in k[0]:
+        cv2.circle(a, (int(px) - max(x1 - m, 0), int(py) - max(y1 - m, 0)), 2, (0, 0, 255), -1)
+    tiles = [cv2.resize(t, (256, 256)) for t in (a, crops[0], REST['gfpgan'](crops, w=0.5)[0], out[sl])]
+    rows_img.append(np.hstack(tiles))
+grid = np.vstack(rows_img)
+cv2.imwrite(str(OUT / 'visual_check.png'), grid)
+plt.figure(figsize=(14, 3.6 * len(rows_img))); plt.imshow(grid[..., ::-1]); plt.axis('off')
+plt.title('bicubic + landmarks | aligned crop | GFPGAN output | pasted back', fontsize=11); plt.show()
+'''),
+    md("## C. Third detector: YOLO5Face (YOLOv5m-Face)"),
+    code(r'''
+Y = colab.get_yolo5face()
+print(Y)
+FULL = dirs['outputs'] / 'wider_val_full'
+for tag, size in (('yolo5face_m_640', 640), ('yolo5face_m', None)):
+    det = detectors.build_detector('yolo5face_m', dirs['weights'], use_gpu=True, input_size=size)
+    log = FULL / f'{tag}.jsonl'
+    done = runlog.done_ids(log)
+    for r in tqdm([r for r in recs if r['image_id'] not in done], desc=tag):
+        img = cv2.imread(str(W['images'] / r['file']))
+        d, k, ms = detectors.timed_detect(det, img, 0.02)
+        runlog.append(log, {'image_id': r['image_id'], 'hw': img.shape[:2], 'dets': d, 'kps': k, 'ms': ms})
+    del det; torch.cuda.empty_cache()
+rows = []
+for tag in ('yolo5face_m_640', 'yolo5face_m'):
+    D = runlog.dets_by_id(FULL / f'{tag}.jsonl')
+    ap = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in D.items()}, gt_off)
+    for i, s in enumerate(wider_official.SETTINGS):
+        rows.append({'run': tag, 'setting': s, 'AP (ours, %)': 100 * ap[s],
+                     'published 640 (%)': detectors.YOLO5FACE_PUBLISHED_640[i]})
+yc = pd.DataFrame(rows); yc['diff'] = yc['AP (ours, %)'] - yc['published 640 (%)']
+yc.to_csv(OUT / 'yolo5face_official_check.csv', index=False)
+display(yc.round(2))
+worst = float(yc[yc.run == 'yolo5face_m_640']['diff'].abs().max())
+SUMMARY['C_yolo5face_max_abs_diff'] = worst
+SUMMARY['C_passed'] = bool(worst <= 0.5)
+print(f'YOLO5Face at 640 px vs published: largest difference {worst:.2f} points ->',
+      'PASSED' if worst <= 0.5 else 'NOT REPRODUCED (send Claude this table)')
+'''),
+    code(r'''
+# YOLO5Face on our protocol: the 200 validation images of the subset, clean (own resolution)
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+val_ids = sub[sub.split == 'val'].image_id.tolist()
+g = [GT[i] for i in val_ids]
+rows = []
+for tag in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m'):
+    allD = runlog.dets_by_id(FULL / f'{tag}.jsonl')
+    D = {i: allD[i] for i in val_ids}
+    r50 = evaluate.evaluate(D, g, 0.5)
+    row = {'detector': tag, 'AP50': r50['all']['ap'], 'AP75': evaluate.evaluate(D, g, 0.75, bins=None)['all']['ap']}
+    row |= {f'AP50 {b}': r50[b]['ap'] for b in evaluate.SIZE_BINS}
+    row['median ms'] = float(np.median([x['ms'] for x in runlog.read(FULL / f'{tag}.jsonl')]))
+    rows.append(row)
+cb = pd.DataFrame(rows); cb.to_csv(OUT / 'clean_val_three_detectors.csv', index=False)
+display(cb.round(3))
+'''),
+    md("## D. Real data: DARK FACE subset, ChokePoint manifest, GPU memory with the 2048-px cap"),
+    code(r'''
+DF = colab.darkface_local()
+drecs = datasets.load_darkface(DF['images'], DF['labels'])
+print(len(drecs), 'labelled DARK FACE images')
+dman = dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv'
+if dman.exists():
+    dsub = pd.read_csv(dman)
+else:
+    dsub = datasets.select_wider_subset(drecs, n_total=600, n_val=150, max_faces=60, seed=2026)
+    dsub.to_csv(dman, index=False)
+print(dsub.groupby('split').agg(images=('image_id', 'size'), faces=('n_faces', 'sum'), median_h=('median_h', 'median')))
+SUMMARY['D_darkface'] = dsub.groupby('split').agg(images=('image_id', 'size'), faces=('n_faces', 'sum')).to_dict()
+
+gtc = pd.read_csv(A / 'final_v1' / 'gt_final_v1.csv')
+cman = gtc.rename(columns={'image': 'file'}).assign(image_id=lambda d: d.file.str[:-4])
+cman.to_csv(dirs['outputs'] / 'manifests' / 'chokepoint_v1.csv', index=False)
+print(cman.groupby('split').agg(frames=('file', 'size'), faces=('n_face', 'sum'), ignore=('n_ignore', 'sum')))
+'''),
+    code(r'''
+# GPU memory and time on real data (all arms incl. the low-light factorial), 2048-px cap
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'gfpgan': REST['gfpgan'],
+          'codeformer': REST['codeformer'], 'zerodce': restore.ZeroDCE(dirs['weights'])}
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE_REAL
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5')
+tests = [('darkface', DF['images'] / f, 'real_lowlight_s2') for f in dsub[dsub.split == 'val'].file.iloc[:4]]
+tests += [('chokepoint', PKG / 'images' / f, 'real_s2') for f in cman[cman.split == 'val'].file.iloc[[3, 50, 90, 110]]]
+rows = []
+torch.cuda.reset_peak_memory_stats()
+for kind, path, cond in tests:
+    img = cv2.imread(str(path))
+    arms = ARMS + tuple('LL_' + a for a in ARMS) if 'lowlight' in cond else ARMS
+    t0 = time.time()
+    try:
+        o = pipeline.run_image(img, cond, path.stem, DET, MODELS, arms=arms, sync=sync)
+        ok = 'ok'
+    except torch.cuda.OutOfMemoryError as e:
+        ok = 'OUT OF MEMORY'; torch.cuda.empty_cache()
+    rows.append({'data': kind, 'image': path.name, 'hw': img.shape[:2], 'status': ok, 's': round(time.time() - t0, 1),
+                 'peak GB so far': round(torch.cuda.max_memory_allocated() / 2**30, 2)})
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE
+mem = pd.DataFrame(rows); mem.to_csv(OUT / 'real_data_memory.csv', index=False)
+display(mem)
+SUMMARY['D_memory_ok'] = bool((mem.status == 'ok').all())
+SUMMARY['D_peak_GB'] = float(mem['peak GB so far'].max())
+SUMMARY['gpu'] = torch.cuda.get_device_name(0)
+'''),
+    code(r'''
+# Summary: send Claude a screenshot of this
+(OUT / 'summary.json').write_text(json.dumps(SUMMARY, indent=1, default=str))
+print(json.dumps(SUMMARY, indent=1, default=str))
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""

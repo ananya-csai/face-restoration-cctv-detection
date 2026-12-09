@@ -264,6 +264,16 @@ def _paste_faces_full(img: np.ndarray, faces: list[np.ndarray], mats: list[np.nd
     return np.clip(out, 0, 255).round().astype(np.uint8)
 
 
+class IdentityRestorer:
+    """Control for the sanity gate: returns the aligned crops unchanged, so P3 with this
+    "restorer" measures only what aligning and pasting back costs (DECISIONS 10.2)."""
+
+    weights = {}
+
+    def __call__(self, faces, w: float = 0.5, **kw):
+        return [f.copy() for f in faces]
+
+
 def restore_candidates(img: np.ndarray, kps: np.ndarray, restorer: FaceRestorer,
                        w: float = 0.5, **kw) -> np.ndarray:
     """P3 core: align candidates, restore, paste back. kps: (N,5,2)."""

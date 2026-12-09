@@ -86,3 +86,16 @@ NTU S-Lab 1.0, which allows redistribution for non-commercial purposes with the
 licence kept. Zero-DCE model code: non-commercial research only (CC BY-NC 4.0,
 README excerpt kept). Weights are not vendored; `restore.py` downloads them from
 the official releases and checks SHA-256.
+
+
+## YOLO5Face (third detector, added 9 Dec 2026)
+
+- Code: https://github.com/clibdev/yolov5-face (fork of deepcam-cn/yolov5-face with
+  PyTorch >= 2.5 fixes), pinned commit d3246815d8747d26a91bf980afef2485bc29f839.
+  Licence: GPL-3.0. We clone and call it at run time; none of its code is copied into
+  this repository.
+- Weights: `yolov5m-face.pt` from the fork's release page (listed there as an original
+  pretrained model), SHA-256 ca90ccc1b76c06d330a501bdb2cba63d3740fd3ef39baea89c7acc602557a4a2.
+  Loaded with `torch.load(weights_only=True)` and an explicit list of allowed classes.
+- Paper: Qi, Tan, Yao, Liu, "YOLO5Face: Why Reinventing a Face Detector", ECCV Workshops 2022
+  (arXiv:2105.12931).

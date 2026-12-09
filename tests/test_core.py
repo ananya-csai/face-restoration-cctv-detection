@@ -228,3 +228,47 @@ def test_apply_wider_keep_ignores_faces_outside_list():
     info = datasets.apply_wider_keep(recs, official)
     assert recs[0]["ignore"].tolist() == [False, True, True]   # tiny face now ignored; invalid stays ignored
     assert info == {"kept_faces_matched": 1, "kept_faces_in_list": 2, "newly_ignored": 1}
+
+
+def test_scrfd_real_data_cap_2048():
+    from frcd import detectors
+
+    class FakeModel:
+        def detect(self, canvas, input_size, max_num, det_thresh):
+            self.seen = canvas.shape
+            return np.array([[10, 10, 50, 50, 0.9]], np.float32), np.zeros((1, 5, 2), np.float32)
+
+    d = detectors.SCRFD10G.__new__(detectors.SCRFD10G)
+    d.model = FakeModel()
+    d.max_side = detectors.MAX_SIDE_REAL
+    dets, _ = d.detect(np.zeros((1440, 2160, 3), np.uint8), 0.02)   # DARK FACE x2
+    assert d.model.seen == (2048, 2048, 3)
+    np.testing.assert_allclose(dets[0, :4], np.array([10, 10, 50, 50]) * 2160 / 2048, rtol=1e-6)
+
+
+def test_yolo5face_padding_and_box_mapping():
+    import torch
+    from frcd import detectors
+
+    assert detectors.yolo5face_pad(480, 600) == (16, 16, 20, 20)   # padded to 512 x 640
+
+    class FakeNet:
+        def __call__(self, t):
+            self.shape = tuple(t.shape)
+            return [None]
+
+    d = detectors.YOLO5Face.__new__(detectors.YOLO5Face)
+    d.model, d.device, d.input_size = FakeNet(), "cpu", None
+    # one face at (100,50)-(140,100) in the padded tensor; landmarks all at (120,70)
+    row = [100, 50, 140, 100, 0.9] + [120, 70] * 5 + [0]
+    d.nms = lambda pred, thr, iou: [torch.tensor([row], dtype=torch.float32)]
+    dets, kps = d.detect(np.zeros((480, 600, 3), np.uint8), 0.02)
+    assert d.model.shape == (1, 3, 512, 640)
+    np.testing.assert_allclose(dets[0], [80, 34, 120, 84, 0.9], atol=1e-4)   # minus left 20, top 16
+    np.testing.assert_allclose(kps[0, 0], [100, 54], atol=1e-4)
+    d.input_size = 640                                                       # published setting
+    dets, _ = d.detect(np.zeros((480, 600, 3), np.uint8), 0.02)
+    g = 640 / 600
+    top, _, left, _ = detectors.yolo5face_pad(512, 640)
+    np.testing.assert_allclose(dets[0, :4], [(100 - left) / g, (50 - top) / g, (140 - left) / g, (100 - top) / g],
+                               atol=1e-4)

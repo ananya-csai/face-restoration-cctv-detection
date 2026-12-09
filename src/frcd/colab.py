@@ -190,3 +190,19 @@ def find_darkface_dirs(root: Path) -> dict:
 def darkface_local(root: Path = DRIVE) -> dict:
     base = extract_local(root / "datasets" / "dark_face" / "DarkFace_Train.zip", "dark_face")
     return find_darkface_dirs(base)
+
+
+def get_yolo5face(root: Path = DRIVE, code_dir: Path = Path("/content/yolov5-face")) -> dict:
+    """Clone the YOLO5Face code at the pinned commit (local disk) and download the
+    YOLOv5m-Face weights to Drive once (SHA-256 checked)."""
+    from .detectors import YOLO5FACE_COMMIT, YOLO5FACE_REPO, YOLO5FACE_WEIGHTS, sha256_file
+
+    if not (code_dir / ".git").exists():
+        subprocess.run(["git", "clone", "-q", YOLO5FACE_REPO, str(code_dir)], check=True)
+    subprocess.run(["git", "-C", str(code_dir), "checkout", "-q", YOLO5FACE_COMMIT], check=True)
+    w = _wget(YOLO5FACE_WEIGHTS["url"], root / "weights" / "yolo5face" / YOLO5FACE_WEIGHTS["file"])
+    ok = sha256_file(w) == YOLO5FACE_WEIGHTS["sha256"]
+    if not ok:
+        w.unlink()
+        raise ValueError("YOLO5Face weights failed the SHA-256 check and were deleted; run again")
+    return {"code": code_dir, "weights": w, "commit": YOLO5FACE_COMMIT}

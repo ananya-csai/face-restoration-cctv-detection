@@ -24,8 +24,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-MAX_SIDE = 1024
-SCRFD_CANVASES = (320, 640, 1024)
+MAX_SIDE = 1024          # synthetic WIDER conditions
+MAX_SIDE_REAL = 2048     # real data (DARK FACE, ChokePoint) after x2 upscaling (DECISIONS 10.2)
+SCRFD_CANVASES = (320, 640, 1024, 2048)
 
 
 def sha256_file(path: str | Path) -> str:
@@ -47,6 +48,7 @@ def cap_size(img: np.ndarray, max_side: int = MAX_SIDE):
 
 class RetinaFaceR50:
     name = "retinaface_r50"
+    max_side = MAX_SIDE
 
     def __init__(self, weights_dir: str | Path | None = None, device: str | None = None):
         import torch
@@ -57,6 +59,7 @@ class RetinaFaceR50:
         self.model = init_detection_model("retinaface_resnet50", half=False,
                                           device=self.device, model_rootpath=root)
         self.model.eval()
+        self.max_side = MAX_SIDE
         wdir = Path(root) if root else Path(__import__("facexlib").__file__).parent / "weights"
         cands = sorted(wdir.glob("detection_Resnet50*.pth"))
         self.weights = {"path": str(cands[0]), "sha256": sha256_file(cands[0])} if cands else {}
@@ -64,7 +67,7 @@ class RetinaFaceR50:
     def detect(self, img: np.ndarray, score_thr: float = 0.02):
         import torch
 
-        x, r = cap_size(img)
+        x, r = cap_size(img, self.max_side)
         with torch.no_grad():
             out = self.model.detect_faces(x, conf_threshold=score_thr, nms_threshold=0.4,
                                           use_origin_size=True)
@@ -78,6 +81,7 @@ class RetinaFaceR50:
 
 class SCRFD10G:
     name = "scrfd_10g"
+    max_side = MAX_SIDE
 
     def __init__(self, onnx_path: str | Path, use_gpu: bool = True):
         from insightface import model_zoo
@@ -87,10 +91,11 @@ class SCRFD10G:
         self.model = model_zoo.get_model(str(onnx_path), providers=providers)
         self.model.prepare(ctx_id=0 if use_gpu else -1, det_thresh=0.02)
         self.providers = self.model.session.get_providers()
+        self.max_side = MAX_SIDE
         self.weights = {"path": str(onnx_path), "sha256": sha256_file(onnx_path)}
 
     def detect(self, img: np.ndarray, score_thr: float = 0.02):
-        x, r = cap_size(img)
+        x, r = cap_size(img, self.max_side)
         h, w = x.shape[:2]
         c = next(s for s in SCRFD_CANVASES if s >= max(h, w))
         canvas = np.zeros((c, c, 3), dtype=np.uint8)
@@ -108,13 +113,114 @@ class SCRFD10G:
         return dets, kps
 
 
-def build_detector(name: str, weights_dir: str | Path, use_gpu: bool = True):
+# YOLO5Face (Qi et al., ECCV Workshops 2022): a face detector built on the general
+# YOLOv5 object detector, so a different design family from RetinaFace/SCRFD.
+# Code: fork clibdev/yolov5-face (PyTorch >= 2.5 fixes) at a pinned commit; weights:
+# original YOLOv5m-Face release, checked by SHA-256 and loaded with the weights-only
+# unpickler (only the model classes listed below are allowed; a static scan of the
+# pickle found no other globals).
+YOLO5FACE_REPO = "https://github.com/clibdev/yolov5-face.git"
+YOLO5FACE_COMMIT = "d3246815d8747d26a91bf980afef2485bc29f839"
+YOLO5FACE_WEIGHTS = {
+    "url": "https://github.com/clibdev/yolov5-face/releases/latest/download/yolov5m-face.pt",
+    "file": "yolov5m-face.pt",
+    "sha256": "ca90ccc1b76c06d330a501bdb2cba63d3740fd3ef39baea89c7acc602557a4a2",
+}
+YOLO5FACE_PUBLISHED_640 = (95.30, 93.76, 85.28)   # Easy, Medium, Hard (repo README, 640 input)
+
+
+def yolo5face_pad(h: int, w: int, stride: int = 64):
+    """Centred padding to a multiple of `stride`, as in the repo's letterbox."""
+    H, W = int(np.ceil(h / stride) * stride), int(np.ceil(w / stride) * stride)
+    dw, dh = (W - w) / 2, (H - h) / 2
+    top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
+    left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
+    return top, bottom, left, right
+
+
+class YOLO5Face:
+    name = "yolo5face_m"
+    max_side = MAX_SIDE
+
+    def __init__(self, repo_dir: str | Path, weights_path: str | Path, device: str | None = None,
+                 input_size: int | None = None):
+        """input_size=None: the image at its own resolution (our protocol, like the
+        other detectors); input_size=640: long side resized to 640 (the published
+        setting, used only for the reproduction check)."""
+        import sys
+        import torch
+
+        if sha256_file(weights_path) != YOLO5FACE_WEIGHTS["sha256"]:
+            raise ValueError("yolov5m-face.pt SHA-256 mismatch: delete the file and download again")
+        repo_dir = str(repo_dir)
+        if repo_dir not in sys.path:
+            sys.path.insert(0, repo_dir)
+        from models import common, yolo  # noqa: the repo's own model code
+        from utils.general import non_max_suppression_face
+
+        allowed = [yolo.Model, yolo.Detect, common.Conv, common.C3, common.Bottleneck, common.SPP,
+                   common.StemBlock, common.Concat, torch.nn.SiLU, torch.nn.BatchNorm2d,
+                   torch.nn.ModuleList, torch.nn.Sequential, torch.nn.Conv2d, torch.nn.MaxPool2d,
+                   torch.nn.Upsample, set, np.ndarray, np.dtype]
+        try:
+            from numpy._core import multiarray as _ma
+        except ImportError:  # numpy < 2
+            from numpy.core import multiarray as _ma
+        allowed += [(_ma._reconstruct, "numpy.core.multiarray._reconstruct"),
+                    (_ma.scalar, "numpy.core.multiarray.scalar")]
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        with torch.serialization.safe_globals(allowed):
+            ck = torch.load(str(weights_path), map_location="cpu", weights_only=True)
+        self.model = ck["model"].float().fuse().eval().to(self.device)
+        self.nms = non_max_suppression_face
+        self.input_size = input_size
+        self.max_side = MAX_SIDE
+        self.weights = {"path": str(weights_path), "sha256": YOLO5FACE_WEIGHTS["sha256"],
+                        "code": f"{YOLO5FACE_REPO}@{YOLO5FACE_COMMIT}"}
+
+    def detect(self, img: np.ndarray, score_thr: float = 0.02):
+        import torch
+
+        x, r = cap_size(img, self.max_side)
+        h, w = x.shape[:2]
+        if self.input_size:
+            g = self.input_size / max(h, w)
+            nh, nw = int(round(h * g)), int(round(w * g))
+            im = cv2.resize(x, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nh, nw) != (h, w) else x
+        else:
+            g, nh, nw, im = 1.0, h, w, x
+        top, bottom, left, right = yolo5face_pad(nh, nw)
+        im = cv2.copyMakeBorder(im, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+        t = torch.from_numpy(np.ascontiguousarray(im[..., ::-1].transpose(2, 0, 1))).to(self.device)
+        t = (t.float() / 255.0)[None]
+        with torch.no_grad():
+            pred = self.model(t)[0]
+            det = self.nms(pred, score_thr, 0.5)[0]
+        det = (det.detach().float().cpu().numpy() if det is not None else np.zeros((0, 16))).astype(np.float64)
+        dets = det[:, :5].copy()
+        kps = det[:, 5:15].reshape(-1, 5, 2).copy()
+        dets[:, [0, 2]] = (dets[:, [0, 2]] - left) / g
+        dets[:, [1, 3]] = (dets[:, [1, 3]] - top) / g
+        kps[..., 0] = (kps[..., 0] - left) / g
+        kps[..., 1] = (kps[..., 1] - top) / g
+        dets[:, [0, 2]] = dets[:, [0, 2]].clip(0, w)
+        dets[:, [1, 3]] = dets[:, [1, 3]].clip(0, h)
+        dets[:, :4] /= r
+        kps /= r
+        return dets, kps
+
+
+def build_detector(name: str, weights_dir: str | Path, use_gpu: bool = True,
+                   yolo5face_repo: str | Path = "/content/yolov5-face", input_size: int | None = None):
     weights_dir = Path(weights_dir)
     if name == RetinaFaceR50.name:
         return RetinaFaceR50(weights_dir=weights_dir / "facexlib",
                              device="cuda" if use_gpu else "cpu")
     if name == SCRFD10G.name:
         return SCRFD10G(weights_dir / "buffalo_l" / "det_10g.onnx", use_gpu=use_gpu)
+    if name == YOLO5Face.name:
+        return YOLO5Face(yolo5face_repo, weights_dir / "yolo5face" / YOLO5FACE_WEIGHTS["file"],
+                         device="cuda" if use_gpu else "cpu", input_size=input_size)
     raise ValueError(f"unknown detector {name}")
 
 
