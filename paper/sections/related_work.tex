@@ -1,98 +1,131 @@
-% Related Work -- draft 1 (9 Dec 2026). Every \cite key is a verified `cite` row of
-% docs/literature/literature_matrix.csv; tests/test_literature.py checks this.
+% Every \cite key is a verified `cite` row of docs/literature/literature_matrix.csv;
+% tests/test_literature.py checks this and that every entry has a DOI or URL.
 
 \section{Related Work}\label{sec:related}
 
 \subsection{Face detection in surveillance and at low resolution}
 
-Face detection has improved a lot since the WIDER FACE benchmark was released, but
-the same benchmark showed early on that small faces are the hardest part of the
-problem \cite{yang2016wider}. Hu and Ramanan studied tiny faces directly and found
-that the context around a face matters much more than the face pixels themselves
-when the face is small, and that resolution alone does not solve the problem
-\cite{hu2017tiny}. Current single-stage detectors such as RetinaFace
-\cite{deng2020retinaface} and SCRFD \cite{guo2022scrfd} reach high accuracy on
-WIDER FACE, and SCRFD does so at a much lower computational cost, which matters for
-camera systems.
+WIDER FACE \cite{yang2016wider} made scale, blur, occlusion and lighting explicit
+factors in face detection evaluation and showed early on that small faces are the
+hardest part of the problem. Hu and Ramanan studied tiny faces directly and found that
+the context around a small face matters more than the face pixels, and that
+resolution alone does not solve the problem \cite{hu2017tiny}. RetinaFace
+\cite{deng2020retinaface} and SCRFD \cite{guo2022scrfd} are accurate single-stage
+detectors that are widely deployed, and SCRFD reaches its accuracy at a much lower
+computational cost.
 
-Surveillance images are harder than web photos. In the UCCS challenge, faces were
-captured at a distance by a surveillance camera, and detection was found to be much
-easier than open-set recognition on the same data \cite{gunther2017ucccs}. Dooley
-et al. tested leading detectors under natural image corruptions and found that
-they generally perform poorly under noise and that robustness differs between
-groups of people \cite{dooley2022robustness}. ChokePoint provides video of people
-walking through portals under surveillance-style cameras \cite{wong2011chokepoint},
-and the recent CVBL-CCTV-Face dataset was collected with a real CCTV camera for
-face enhancement and recognition \cite{das2026cvblcctv}. These works make clear
-that low resolution, blur, noise and compression are the normal case in CCTV
-footage, not an exception.
+Surveillance images are harder than web photographs. In the UCCS challenge, faces were
+recorded at a distance by a surveillance camera, and detection was found to be much
+easier than open-set recognition on the same data \cite{gunther2017ucccs}. A later
+edition of this challenge reported that detectors on surveillance images can select
+background regions as faces \cite{kasim2024watchlist}, which is exactly the kind of
+error that image restoration might make worse. Dooley et al.\ tested leading detectors
+under natural corruptions and found that they generally perform poorly under noise
+and that robustness differs between groups of people \cite{dooley2022robustness}.
+ChokePoint provides video of people walking through portals under surveillance-style
+cameras \cite{wong2011chokepoint}, CVBL-CCTV-Face was recorded with a real CCTV
+camera for face enhancement and recognition \cite{das2026cvblcctv}, and recent work
+assesses the quality of surveillance face images directly \cite{jiang2026sfiqa}.
 
 \subsection{Face super-resolution and blind face restoration}
 
-Face super-resolution and face restoration try to recover a high-quality face from
-a degraded one. Surveys by Jiang et al. \cite{jiang2023fsrsurvey} and Li et al.
-\cite{li2025frsurvey} cover the field in detail. Real-ESRGAN is a general
-super-resolution model trained with synthetic real-world degradations
+Face super-resolution and face restoration recover a high-quality face from a degraded
+one. Surveys by Jiang et al.\ \cite{jiang2023fsrsurvey} and Li et al.\
+\cite{li2025frsurvey} describe a move from models trained for one known degradation to
+\emph{blind} models that handle unknown, mixed degradations. Real-ESRGAN is a general
+super-resolution model trained on synthetic real-world degradations
 \cite{wang2021realesrgan}. GFPGAN uses a pretrained face generator as a prior
-\cite{wang2021gfpgan}, CodeFormer predicts the face from a learned codebook and lets
-the user trade fidelity against quality with a weight $w$ \cite{zhou2022codeformer},
-and DifFace \cite{yue2024difface} and DiffBIR \cite{lin2024diffbir} use diffusion
-models. Their common strength is also their risk: when the input carries little
-information, the prior fills in details that look real but may not be there.
+\cite{wang2021gfpgan}. CodeFormer predicts the face from a learned codebook and lets the
+user trade fidelity against quality with a weight $w$ \cite{zhou2022codeformer}.
+DifFace \cite{yue2024difface} and DiffBIR \cite{lin2024diffbir} use diffusion models.
+Their common strength is also their risk: when the input carries little information,
+the prior fills in detail that looks real but may not be there.
 
-This is why image quality is not the same as usefulness. Blau and Michaeli showed
-that low distortion and good perceptual quality cannot both be maximised
-\cite{blau2018perception}. Chen et al. proposed judging face super-resolution by
-identity and recognisability instead of image quality alone \cite{chen2024fsrqa}.
-For face recognition, the evidence is mostly negative: on TinyFace, all tested
+This is why image quality is not the same as usefulness. Blau and Michaeli showed that
+low distortion and good perceptual quality cannot both be maximised
+\cite{blau2018perception}, and Chen et al.\ proposed judging face super-resolution by
+identity and recognisability rather than by image quality alone \cite{chen2024fsrqa}.
+For face \emph{recognition}, the evidence is mostly negative: on TinyFace, all tested
 super-resolution methods lowered recognition performance \cite{cheng2018tinyface},
-and on CVBL-CCTV-Face, pretrained CodeFormer and RestoreFormer++ gave lower
-accuracy than no enhancement at all, while fine-tuning on synthetic degradations
-helped \cite{das2026cvblcctv}. These studies concern recognition. Whether the same
-restorers help or harm face \emph{detection}, which comes first in a CCTV pipeline,
-has received much less attention.
+and on CVBL-CCTV-Face, pretrained CodeFormer and RestoreFormer++ gave lower accuracy
+than no enhancement, while fine-tuning on synthetic degradations helped
+\cite{das2026cvblcctv}. Whether the same restorers help or harm face
+\emph{detection}, which comes first in a CCTV pipeline, has received much less
+attention.
 
-\subsection{Restoration as a preprocessing step for detection}
-
-Dai et al. asked whether super-resolution helps other vision tasks and found that it
-helps when the input is low-resolution, and that perceptual criteria are related to
-usefulness but are not accurate proxies for it \cite{dai2016srhelpful}. For haze,
-Pei et al. found that dehazing barely improves classification and sometimes reduces
-it \cite{pei2018haze}. Other work trains the restorer for the task: a denoiser guided
-by a high-level task \cite{liu2018denoising}, and task-driven super-resolution for
-object detection, whose detection-friendly outputs can have lower PSNR
-\cite{haris2021taskdriven}. For faces, several detectors include a super-resolution
-branch trained jointly with detection \cite{bai2018tinyfacegan, zhang2020mtgan,
-wang2023efficientsrface}. These methods change the detector itself. They do not
-tell us what happens when an off-the-shelf restorer is placed in front of a fixed,
-already deployed detector.
+\subsection{Low-light enhancement and night-time detection}
 
 Low light is the one degradation where enhancement before face detection has been
-compared systematically. The UG2+ benchmark introduced DARK FACE for this purpose
-\cite{yang2020ug2}. Liu et al. found that enhancement generally raises detection
+compared systematically. The UG2+ benchmark introduced the DARK FACE detection track
+\cite{yang2020ug2}. Liu et al.\ found that enhancement generally raises detection
 precision but not for every method, and that ranking enhancers by detection differs
-from ranking them by image quality \cite{liu2021lowlightbench}. HLA-Face reported
-that some enhancers help detection a lot while others damage it
-\cite{wang2021hlaface}, and the survey of Li et al. compares many enhancers on face
-detection in the dark \cite{li2022lowlightsurvey}. Zero-DCE, which we use in our
-low-light arm, is a light-weight enhancer evaluated in this setting
-\cite{guo2020zerodce}.
+from ranking them by image quality \cite{liu2021lowlightbench}. HLA-Face reported that
+some enhancers help a lot while others damage detection, and adapts the detector to low
+light instead \cite{wang2021hlaface}. Zero-DCE enhances low-light images without paired
+training data \cite{guo2020zerodce}, a survey compares many enhancers on dark face
+detection \cite{li2022lowlightsurvey}, and multitask learning has been used to detect
+objects in the dark directly \cite{cui2021aet}. Because this setting is already
+studied, we treat low light as one condition among several rather than as our focus.
+
+\subsection{Does restoration help a later task?}\label{sec:search}
+
+Dai et al.\ asked whether super-resolution helps other vision tasks and found that it
+helps when the input is low-resolution, and that perceptual criteria are related to
+usefulness but are not accurate proxies for it \cite{dai2016srhelpful}. Pei et al.\
+found that dehazing barely improves classification and sometimes reduces it
+\cite{pei2018haze}. Other work trains the restorer for the task: a denoiser guided by
+a high-level task \cite{liu2018denoising}, and task-driven super-resolution for object
+detection, whose detection-friendly outputs can have lower PSNR
+\cite{haris2021taskdriven}. For small faces, several detectors include a
+super-resolution branch trained jointly with detection
+\cite{bai2018tinyfacegan, zhang2020mtgan, wang2023efficientsrface}. These methods
+change the detector. They do not tell a practitioner what happens when an existing
+restorer is placed in front of an existing detector.
 
 Outside faces, recent underwater studies reached similar conclusions: enhancement can
 lower detection overall while helping some images \cite{saleem2025underwater}, and
-image quality metrics do not reliably predict detection performance
+image quality metrics do not reliably predict detection
 \cite{awad2026underwater}. Most recently, TaskGuard proposed deciding for each image
-whether a restored version should be given to a generic object detector, and
-reported that the benefit of restoration varies even within one image
-\cite{pham2026taskguard}. It does not consider faces, super-resolution or
-face-specific priors.
+whether a restored version should be given to a generic object detector, and reported
+that the benefit of restoration varies even within one image \cite{pham2026taskguard}.
+It does not consider faces, super-resolution or face priors, and it decides per image
+rather than per face.
 
-\subsection{What is missing}
+Table~\ref{tab:related} places the closest work. To our knowledge, no study places
+modern face restorers in front of fixed face detectors on surveillance-quality images
+and asks, at the same time, whether detection improves, how much of the change is due
+to image size alone, and whether restoration creates detected faces that are not
+there. Claims of the form ``no study does X'' are only as good as the search behind
+them. We searched Semantic Scholar and OpenAlex records through Consensus and the open
+web on 6 December 2026, repeated the search for 2024--2026 work on 9 December 2026,
+screened on title and abstract, and checked every cited record on its official page.
+The search was done by one person and is not a full systematic review, so the gap
+refers to the works we found.
 
-To our knowledge, no study places modern face restorers such as GFPGAN, CodeFormer
-and Real-ESRGAN in front of fixed face detectors on surveillance-quality images
-and asks three questions together: (i) does detection improve, (ii) how much of any
-gain comes simply from a larger image, which a plain bicubic control can show, and
-(iii) does restoration create face-like structures that the detector reports as
-faces. We also found no per-face rule for deciding when restoration is worth
-applying in this setting. Our study addresses these points.
+\begin{table}[t]
+\caption{Positioning against the closest work. ``Plug-in'' means a pretrained
+restorer used unchanged before an unchanged downstream model.}
+\label{tab:related}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{L{0.16\columnwidth}L{0.25\columnwidth}L{0.23\columnwidth}C{0.12\columnwidth}C{0.12\columnwidth}}
+\toprule
+Work & Task & Degradation & Plug-in & Face det. \\
+\midrule
+\cite{bai2018tinyfacegan,zhang2020mtgan} & tiny faces, small objects & low resolution & \xmark & \cmark \\
+\cite{wang2023efficientsrface} & face detection & low resolution & \xmark & \cmark \\
+\cite{haris2021taskdriven} & object detection & low resolution & \xmark & \xmark \\
+\cite{dai2016srhelpful} & several vision tasks & low resolution & \cmark & \xmark \\
+\cite{pei2018haze} & classification & haze & \cmark & \xmark \\
+\cite{liu2018denoising} & high-level vision & noise & \xmark & \xmark \\
+\cite{wang2021hlaface} & face detection & low light & \xmark & \cmark \\
+\cite{liu2021lowlightbench,yang2020ug2} & detection incl.\ faces & low light, haze, rain & \cmark & \cmark \\
+\cite{cheng2018tinyface,das2026cvblcctv} & face recognition & low res., CCTV & \cmark & \xmark \\
+\cite{saleem2025underwater,awad2026underwater} & object detection & underwater & \cmark & \xmark \\
+\cite{pham2026taskguard} & object detection & blur, rain, defocus & \cmark & \xmark \\
+\midrule
+This work & face detection & 14 CCTV-style + real & \cmark & \cmark \\
+\botrule
+\end{tabular}
+\end{table}

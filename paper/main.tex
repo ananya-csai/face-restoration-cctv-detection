@@ -1,34 +1,56 @@
-%% Manuscript draft -- Springer Nature LaTeX template (sn-jnl), numbered references.
-%% Draft 1, 9 Dec 2026. Red text in [brackets] = still to be written after the experiments.
-\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+%% Manuscript, version 1 (9 Dec 2026) -- Springer Nature LaTeX template (sn-jnl),
+%% two-column layout (iicol), numbered references (sn-mathphys-num).
+%% Written up to the work completed so far; results sections follow after the experiments.
+\documentclass[pdflatex,sn-mathphys-num,iicol]{sn-jnl}
 
 \usepackage{graphicx}
 \usepackage{multirow}
+\usepackage{makecell}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{booktabs}
+\usepackage{array}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{pifont}
 \usepackage{url}
+\providecommand{\burl}{}\renewcommand{\burl}[1]{\url{#1}}
 
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
 \newcommand{\pending}[1]{\textcolor{red}{[#1]}}
 
+% light tints for the diagrams (kept close to grey on purpose)
+\definecolor{tintA}{HTML}{EEF3F9}
+\definecolor{tintB}{HTML}{F6F1E7}
+\definecolor{tintC}{HTML}{EDF5EE}
+\definecolor{tintD}{HTML}{F7ECEC}
+\definecolor{frameA}{HTML}{5B7DA8}
+\definecolor{frameB}{HTML}{A8843F}
+\definecolor{frameC}{HTML}{5E8C63}
+\definecolor{frameD}{HTML}{A55B5B}
+
 \raggedbottom
+\setlength{\mathindent}{1em}
 
 \begin{document}
 
 \title[Face Restoration as a Plug-in for Surveillance Face Detection]{Bigger, Sharper, or Fake? A Controlled Study of Face Restoration as a Plug-in for Surveillance Face Detection}
 
-%% Author list, order and corresponding author to be confirmed with the supervisor.
+%% Author order and corresponding author to be confirmed with the supervisor.
 \author*[1]{\fnm{Ananya} \sur{Shukla}}\email{ananya.2427030029@muj.manipal.edu}
-\author[2]{\fnm{Shiv Ram} \sur{Dubey}}
+\author[2]{\fnm{Shiv Ram} \sur{Dubey}}\email{srdubey@iiita.ac.in}
 
 \affil*[1]{\orgdiv{Department of Computer Science and Engineering}, \orgname{Manipal University Jaipur}, \orgaddress{\city{Jaipur}, \state{Rajasthan}, \country{India}}}
 \affil[2]{\orgdiv{Computer Vision and Biometrics Lab (CVBL)}, \orgname{Indian Institute of Information Technology Allahabad}, \orgaddress{\city{Prayagraj}, \state{Uttar Pradesh}, \country{India}}}
 
 \input{sections/abstract}
 
-\keywords{Face detection, Face restoration, Super-resolution, CCTV, Surveillance, Hallucination}
+\keywords{Face detection, Blind face restoration, Super-resolution, CCTV, Surveillance, Hallucination, Image degradation}
 
 \maketitle
 
@@ -38,8 +60,6 @@
 \input{sections/method}
 \input{sections/setup}
 \input{sections/results}
-\input{sections/limitations}
-\input{sections/conclusion}
 \input{sections/declarations}
 
 \bibliography{references}

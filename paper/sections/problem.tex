@@ -1,38 +1,62 @@
 \section{Problem Formulation and Hypotheses}\label{sec:problem}
 
-Let $I$ be a clean image with annotated face boxes $G$. A CCTV-style degradation $D_c$
-for condition $c$ first shrinks the image by a factor $s \in \{2, 4\}$ and then adds
-one type of damage, giving a low-resolution image $L = D_c(I)$ whose size is $1/s$ of
-the original. A face detector $f$ returns scored boxes. A pipeline $P$ prepares $L$
-for the detector, and the detections $f(P(L))$ are mapped back to the coordinates of
-$I$ and compared with $G$.
-
-We compare pipelines that differ only in $P$, while $f$ and $L$ stay the same. The
-change in average precision of pipeline $P$ over detecting on $L$ directly,
+\textit{Notation.} Let $x$ be a clean image with annotated face boxes $G$, and let $F$
+be a frozen face detector that returns scored boxes. A degradation $D_\theta$ with
+parameters $\theta$ first shrinks $x$ by a factor $s$ and then applies optical blur
+$B_\sigma$, motion blur $M_{\ell,\phi}$, low exposure $L_e$, sensor noise $N_{a,b}$ and
+video coding $E_q$, in the order in which they happen in a camera:
 \begin{equation}
-\Delta\mathrm{AP}(P) = \mathrm{AP}\big(f(P(L)), G\big) - \mathrm{AP}\big(f(L), G\big),
+\boxed{\;x_d = D_\theta(x) = E_q\Big(N_{a,b}\big(L_e(M_{\ell,\phi}(B_\sigma(\downarrow_s x)))\big)\Big),\;}
+\label{eq:degr}
 \end{equation}
-measures what $P$ adds. Because restoration also enlarges the image, we compare every
-learned restorer with bicubic upscaling by the same factor. The difference between
-the two shows what the restored details add beyond size.
+where an operator that is not part of a condition is the identity. A pipeline $P$
+prepares $x_d$ for the detector, and every box returned by $F(P(x_d))$ is mapped back to
+the coordinates of $x$ before it is compared with $G$. We write $U_s$ for plain bicubic
+upscaling by $s$, $R$ for a restorer that returns an image $s$ times larger than
+$x_d$, and $\mathrm{AP}(F\!\circ\!P)$ for the average precision of $F$ after $P$, with
+$\mathrm{AP}(F)$ the detector on $x_d$ itself.
 
-Before looking at any test data, we fixed the following hypotheses and how each one
-is decided:
-\begin{itemize}
-\item[H1] No restoration arm improves AP in every condition. We count the conditions
-in which the 95\% confidence interval of $\Delta\mathrm{AP}$ lies above zero.
-\item[H2] Bicubic upscaling gives most of the gain of learned super-resolution:
-$\Delta\mathrm{AP}(\text{bicubic}) \ge 0.5\,\Delta\mathrm{AP}(\text{Real-ESRGAN})$.
-This is judged only in conditions where Real-ESRGAN itself gives a clear gain
-(confidence interval above zero); other conditions are reported as not applicable.
-\item[H3] Gains are concentrated on faces between 8 and 32 pixels tall after
-degradation, and vanish or reverse below 8 pixels.
-\item[H4] Restoration helps less under compression and low light than under blur
-and downscaling alone.
-\item[H5] Face restorers raise false detections, and more so as the CodeFormer
-fidelity weight $w$ decreases.
-\item[H6] Image quality metrics (PSNR, SSIM, LPIPS) predict the change in AP only
-weakly (Spearman $|\rho| < 0.5$).
-\item[H7] A simple per-face rule based on face size, detector score and blur keeps
-most of the recall gain of always restoring while producing fewer false detections.
-\end{itemize}
+\textit{Target quantities.} The central quantity is the change in accuracy caused by a
+restorer, split into a part explained by image size and a part explained by restored
+detail:
+\begin{equation}
+\boxed{\begin{aligned}
+\Delta_{\text{total}} &= \mathrm{AP}(F\!\circ\!R) - \mathrm{AP}(F)\\
+&= \underbrace{\mathrm{AP}(F\!\circ\!U_s) - \mathrm{AP}(F)}_{\text{resolution}}\\
+&\quad + \underbrace{\mathrm{AP}(F\!\circ\!R) - \mathrm{AP}(F\!\circ\!U_s)}_{\text{restored detail}}.
+\end{aligned}}
+\label{eq:decomp}
+\end{equation}
+RQ1 asks for the sign of the total gain $\Delta_{\text{total}}$, RQ2 for the share of the resolution term, and
+RQ3 for both terms within each face-size group. The cost side is measured by false
+detections and by the hallucination rate of Section~\ref{sec:audit} (RQ4) and by run
+time (RQ5).
+
+\textit{Scope.} The task is face \emph{detection} only. We do not identify or
+recognise anyone, we do not fine-tune the detectors or the restorers, and we do not use
+temporal information from video. Table~\ref{tab:hyp} lists the hypotheses, each with
+the rule used to accept or reject it. They were written down and committed before any
+test image was scored. A difference smaller than one AP point is treated as having no
+practical effect, and the tests behind each hypothesis are corrected for multiple
+comparisons (Section~\ref{sec:stats}).
+
+\begin{table}[t]
+\caption{Hypotheses and decision rules, fixed before any test image is scored.}
+\label{tab:hyp}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{c L{0.46\columnwidth} L{0.40\columnwidth}}
+\toprule
+ID & Hypothesis & Decision rule \\
+\midrule
+H1 & No restorer improves AP under every degradation & Count conditions whose 95\% CI of the total gain lies above $+0.01$ \\
+H2 & Bicubic upscaling gives most of the gain of learned super-resolution & Resolution term $\geq 50\%$ of the total gain, where the total gain is clearly positive \\
+H3 & Gains are largest for 8--32\,px faces and vanish or reverse below 8\,px & Sign and CI of the gain in each size group \\
+H4 & Restoration helps less under compression and low light than under blur and downscaling & Gains compared across conditions \\
+H5 & Face priors raise false detections, more so as the CodeFormer weight $w$ falls & CI of the change in $H$ above 0; trend over $w$ \\
+H6 & Image quality metrics predict the gain only weakly & Spearman $|\rho| < 0.5$ \\
+H7 & A per-face rule keeps most of the recall gain with fewer false detections & Compared with always and never restoring \\
+\botrule
+\end{tabular}
+\end{table}

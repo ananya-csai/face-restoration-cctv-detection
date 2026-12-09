@@ -1,80 +1,87 @@
 \section{Introduction}\label{sec:intro}
 
-CCTV cameras are everywhere, and finding faces in their footage is the first step of
-many systems, from counting people to searching for a person. Before any face can
-be recognised or tracked, it has to be detected. Modern face detectors are very
-accurate on web photographs, but CCTV images are different. People are far from the
-camera, so faces are only a few pixels tall. The image is often blurred by motion or
-poor focus, noisy at night, and heavily compressed to save storage and bandwidth.
-On such images, even strong detectors miss many faces
-\cite{yang2016wider, dooley2022robustness}.
+CCTV cameras are now part of almost every building, road and public space, and many
+systems built on their footage start by finding faces: counting visitors, searching
+for a person in recorded video, or passing faces on to a recognition model. A face
+that is not detected is lost for every later step. Modern face detectors such as
+RetinaFace \cite{deng2020retinaface} and SCRFD \cite{guo2022scrfd} are very accurate
+on web photographs, but CCTV images are different. The camera is usually mounted high
+and far from the people it records, so faces are only a few pixels tall. The image is
+blurred by motion or focus, noisy in poor light, and compressed hard to save storage.
+Under these conditions the accuracy of detectors falls quickly
+\cite{yang2016wider, hu2017tiny, dooley2022robustness}, and in real surveillance data
+these conditions are the normal case \cite{gunther2017ucccs, das2026cvblcctv}.
 
-An obvious idea is to improve the image before detection. In the last few years,
-restoration models have become very good at this. Real-ESRGAN can enlarge a
-low-resolution image and make it look sharp \cite{wang2021realesrgan}, and face
-restoration models such as GFPGAN \cite{wang2021gfpgan} and CodeFormer
-\cite{zhou2022codeformer} can turn a small blurred face into a clear, realistic one.
-It is tempting to place such a model in front of an existing detector and expect
-better results.
+A natural idea is to improve the image before detection. Restoration models have
+become very good at this in the last few years. Real-ESRGAN enlarges a low-resolution
+image and makes it look sharp \cite{wang2021realesrgan}, and face restoration models
+such as GFPGAN \cite{wang2021gfpgan} and CodeFormer \cite{zhou2022codeformer} turn a
+small, blurred face into a clear and realistic one. It is tempting to place such a
+model in front of an existing detector and expect better results.
 
-There are three reasons to be careful. First, a restoration model usually also makes
-the image bigger, and detectors are known to find small faces more easily when the
-image is simply enlarged \cite{hu2017tiny}. Any gain could therefore come from the
-larger size and not from the restored details. Second, these models use strong
-priors learned from many faces. When the input contains almost no information, they
-fill in details that look real but are invented, and they may turn a patch of
-background into something that looks like a face. A detector cannot tell the
-difference, so restoration could raise false detections. Third, restoration costs
-time, which matters for live camera systems. For face recognition, studies have
-already found that restoration often does not help and can even hurt
-\cite{cheng2018tinyface, das2026cvblcctv}. For face detection, which comes first, we
-found no systematic study of modern restorers used as a plug-in.
+There are three reasons to be careful. First, restoration usually also makes the
+image \emph{bigger}, and detectors find small faces more easily when the image is
+simply enlarged. Any gain could therefore come from the larger size and not from the
+restored detail. Second, these models are trained to make faces look good, and an
+image that looks good is not necessarily a faithful one \cite{blau2018perception}.
+When the input carries little information, a strong face prior fills in detail that
+looks real but is invented, and it may even turn a patch of background into something
+that looks like a face. The detector cannot tell the difference, so restoration could
+\emph{create} false detections. Third, restoration takes time, which matters for live
+camera systems. For face recognition, studies have already found that restoration
+often does not help and can hurt \cite{cheng2018tinyface, das2026cvblcctv}. For face
+detection, which comes first, we found no systematic study of modern restorers used as
+a plug-in.
 
-In this paper we study this question under controlled conditions. We keep two
-pretrained detectors fixed, RetinaFace \cite{deng2020retinaface} and SCRFD
-\cite{guo2022scrfd}, and compare four ways of preparing the image: detecting on the
-degraded image directly, plain bicubic upscaling, Real-ESRGAN, and face restoration
-with GFPGAN or CodeFormer applied to candidate faces. For low-light images we also
-use Zero-DCE \cite{guo2020zerodce}. The bicubic arm is our resolution control: it
-makes the image exactly as large as the restorers do, but adds no new detail.
+This paper fills that gap with a controlled study. We keep two pretrained detectors
+fixed and change only the step that prepares the image: no restoration, plain bicubic
+upscaling, Real-ESRGAN, or face restoration of candidate regions with GFPGAN or
+CodeFormer, with Zero-DCE \cite{guo2020zerodce} for low light. The bicubic arm is the
+key control. It enlarges the image exactly as much as the restorers do but adds no new
+detail, so the difference between a restorer and bicubic upscaling shows what the
+restored detail is worth on its own. The questions we answer are listed below.
 
-We ask the following questions:
+\vspace{3pt}
+\noindent\fbox{\begin{minipage}{0.955\columnwidth}
+\textbf{Research questions}\\[2pt]
+\textbf{RQ1.} Does plug-in restoration improve, keep or reduce face detection accuracy
+on CCTV-style images, and for which degradations and detectors?\\[1pt]
+\textbf{RQ2.} How much of any gain comes from a larger image alone, and how much from
+restored detail?\\[1pt]
+\textbf{RQ3.} How does the effect depend on the size of the face?\\[1pt]
+\textbf{RQ4.} Do face restorers create false detections, and does this depend on how
+strongly they rely on their prior?\\[1pt]
+\textbf{RQ5.} Do image quality metrics predict the change in detection, and is the
+extra time worth it?\\[1pt]
+\textbf{RQ6.} Can a simple rule decide, face by face, when restoration should be used?
+\end{minipage}}
+\vspace{3pt}
+
+Our contributions are the following.
 \begin{itemize}
-\item Does restoration improve face detection on degraded CCTV-style images, and
-under which degradations?
-\item How much of any improvement comes only from the larger image size?
-\item How does the effect change with the size of the face?
-\item Does restoration create false face detections, and does this depend on how
-strongly the restorer relies on its prior?
-\item Do common image quality metrics predict whether restoration helps detection?
-\item Can a simple rule decide, for each candidate face, whether restoration is worth
-applying?
+\item \textbf{A controlled plug-in evaluation.} Super-resolution and face restoration
+are tested in front of two fixed detectors under fourteen seeded CCTV-style
+degradations of WIDER FACE \cite{yang2016wider} and on two real degraded datasets,
+DARK FACE \cite{yang2020ug2} and ChokePoint \cite{wong2011chokepoint}, with results by
+face size and with confidence intervals. All thresholds and decision rules are fixed
+on validation data and committed before any test image is scored.
+\item \textbf{A resolution-versus-detail decomposition.} A bicubic arm at the same
+scale splits every gain into a part explained by image size and a part explained by
+restored detail (Eq.~\ref{eq:decomp}).
+\item \textbf{An audit of invented faces.} We measure how often restoration lifts a
+background region above the detection threshold, on annotated images and on real
+surveillance frames that contain no face at all, and how this changes with the
+CodeFormer fidelity weight.
+\item \textbf{A per-face restore-or-not rule.} A simple rule based on face size,
+detector confidence and blur decides for each candidate whether its restored version
+is used, and is compared with always and never restoring.
+\item \textbf{Reusable material.} A seeded and fully logged degradation generator, and
+hand-checked face boxes for 623 ChokePoint frames, released with the code.
 \end{itemize}
 
-Our contributions are:
-\begin{enumerate}
-\item A controlled evaluation of restoration as a plug-in for face detection, with
-two fixed detectors, four restoration arms, fourteen seeded CCTV-style degradations
-on WIDER FACE \cite{yang2016wider}, real low-light images from DARK FACE
-\cite{yang2020ug2}, and real surveillance frames from ChokePoint
-\cite{wong2011chokepoint}. All thresholds are chosen on validation data before the
-test data is used, and all results are reported with bootstrap confidence intervals.
-\item A resolution control that separates the effect of a larger image from the
-effect of restored detail.
-\item An audit of invented faces: we measure how often restoration turns non-face
-regions into detections, including on frames that contain no face at all, and how
-this changes with the CodeFormer fidelity weight.
-\item A seeded CCTV degradation generator and hand-checked face boxes for 623
-ChokePoint frames, both released for reuse.
-\item A per-face rule that decides when to restore, based on face size, detector
-confidence and blur, and an analysis of the accuracy gained per unit of added time.
-\end{enumerate}
-
-\pending{One paragraph summarising the main findings, written after the experiments.}
-
-The rest of the paper is organised as follows. Section~\ref{sec:related} reviews
-related work. Section~\ref{sec:problem} states the problem and our hypotheses.
-Section~\ref{sec:method} describes the degradations and pipelines, and
-Section~\ref{sec:setup} the data and evaluation protocol.
-Section~\ref{sec:results} presents the results, Section~\ref{sec:limits} discusses
-limitations, and Section~\ref{sec:conclusion} concludes.
+Section~\ref{sec:related} reviews related work and Section~\ref{sec:problem} states
+the problem and the hypotheses. Section~\ref{sec:method} describes the degradation
+generator, the pipelines, the invented-face audit and the per-face rule.
+Section~\ref{sec:setup} describes the data, the ChokePoint annotation, the detectors
+and the evaluation protocol, and Section~\ref{sec:prelim} reports the verification
+and clean-image results obtained so far.

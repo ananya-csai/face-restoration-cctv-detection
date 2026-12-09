@@ -1,17 +1,19 @@
-\abstract{Face detection on CCTV footage often fails because faces are small, blurred, noisy
-and compressed. A common suggestion is to restore the image first, for example with
-a super-resolution model or a face restoration model such as GFPGAN or CodeFormer,
-and then run the detector. These models produce faces that look much better, but it
-is not clear whether they help a detector, whether any help comes only from making
-the image larger, or whether they create faces that are not there. We test this with
-a controlled study. Two pretrained detectors (RetinaFace and SCRFD) are kept fixed,
-and four restoration approaches are placed in front of them: bicubic upscaling as a
-resolution-only control, Real-ESRGAN, GFPGAN and CodeFormer, together with Zero-DCE
-for low light. We evaluate them on WIDER FACE under fourteen seeded CCTV-style
-degradations, on real low-light images from DARK FACE, and on surveillance frames
-from ChokePoint with hand-checked face boxes. Besides accuracy by face size and
-degradation, we measure how often restoration turns non-face regions into detected
-faces, and the extra time it costs. \pending{Main findings with numbers, to be written
-after the experiments.} We also propose a simple per-face rule that decides when
-restoration is worth applying. \pending{Result of the rule.} Code, the degradation
-generator and our ChokePoint annotations are released.}
+\abstract{Face detection on CCTV footage often fails because faces are small, blurred,
+noisy and heavily compressed. A common suggestion is to restore the image first, with
+a super-resolution model or a face restoration model such as GFPGAN or CodeFormer, and
+then run the detector. These models make faces look much better, but it is not clear
+whether they help a detector, whether any help comes only from making the image
+larger, or whether they create faces that are not there. We study this question under
+controlled conditions. Two pretrained detectors, RetinaFace and SCRFD, are kept
+fixed, and four ways of preparing the image are placed in front of them: no
+restoration, bicubic upscaling as a resolution-only control, Real-ESRGAN, and face
+restoration of candidate regions with GFPGAN or CodeFormer, with Zero-DCE added for
+low light. The pipelines are evaluated on WIDER FACE under fourteen seeded CCTV-style
+degradations, on real night-time images from DARK FACE, and on real surveillance
+frames from ChokePoint, for which we created 415 hand-checked face boxes in the test
+split. Besides accuracy by face size and degradation, we measure how often
+restoration turns background into a detected face, how well image quality metrics
+predict the change in detection, and the time each step costs, and we propose a simple
+per-face rule that decides when restoration is worth applying. All decisions are fixed
+on validation data before any test image is scored. \pending{Main findings, added after
+the experiments.}}

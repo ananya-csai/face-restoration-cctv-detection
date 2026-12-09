@@ -1,22 +1,163 @@
-\section{Results and Discussion}\label{sec:results}
+\section{Preliminary Results}\label{sec:prelim}\label{sec:results}
 
-\pending{This section is written only after the experiments. Planned content:}
+This section reports the work that is complete at the time of writing: the check of
+the detector code, the clean-image baseline under our protocol, and a first run of
+all restoration arms. None of these numbers comes from the test split, which has not
+been scored yet.
 
+\subsection{Detector check}\label{sec:check}
+
+To make sure that our detector code is correct, we ran RetinaFace on all 3,226 clean
+WIDER FACE validation images and scored it with our re-implementation of the official
+WIDER FACE evaluation code (Table~\ref{tab:check}). Our numbers are within 0.44 AP
+points of the published original-scale result in all three settings. We fixed in
+advance that a difference above 0.5 points would stop the study until it was
+explained, so this check passed. All three values are slightly below the published
+ones, which is most likely due to library and GPU differences; we did not investigate
+this further, because the study compares pipelines with each other and not with
+published numbers.
+
+SCRFD's published numbers were measured on images resized to 640 pixels, so they are
+not directly comparable. At the original image size, SCRFD is 5.9 points better on
+\emph{Hard} and 1.9 points worse on \emph{Easy} than the published 640-pixel result.
+This is the expected effect of the input size: small faces stay larger, while very
+large faces may exceed the sizes seen in training.
+
+\begin{table}[t]
+\caption{Detector check on all 3,226 clean WIDER FACE validation images with the
+official evaluation protocol (AP, \%; publ.\ = published). The published SCRFD result uses 640-pixel
+inputs and is shown only for reference.}
+\label{tab:check}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Detector & Easy & Medium & Hard \\
+\midrule
+RetinaFace-R50 (ours) & 95.38 & 93.86 & 83.99 \\
+RetinaFace-R50 (publ.\ \cite{deng2020retinaface}) & 95.48 & 94.04 & 84.43 \\
+\midrule
+SCRFD-10GF (ours, orig.\ size) & 93.51 & 93.09 & 88.68 \\
+SCRFD-10GF (publ.\ \cite{guo2022scrfd}, 640 px) & 95.40 & 94.01 & 82.80 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Clean-image baseline}\label{sec:baseline}
+
+Table~\ref{tab:baseline} and Fig.~\ref{fig:baseline} give the accuracy of both
+detectors on the 200 clean validation images under our protocol (1,241 scored faces).
+No face is below 8 pixels on clean images; that group fills only after shrinking.
+Two points matter for the rest of the study. First, both detectors are close to
+saturation for faces of 32 pixels and more (AP50 0.96), so restoration has little room
+to help there and mainly a chance to harm. Second, faces of 8--16 pixels are already
+the weak point on clean images, especially for RetinaFace (AP50 0.47 against 0.64 for
+SCRFD). After shrinking by two or four, most faces fall into this group or below,
+which is where restoration can make a real difference in either direction. AP75 is
+much lower than AP50 for both detectors (0.58 and 0.61), so box placement on small
+faces is loose even without any damage; this is why we report both.
+
+\begin{table}[t]
+\caption{Clean-image baseline on the 200 validation images (AP50 and AP75 over all
+1,241 scored faces; AP50 per face-height group, number of faces in brackets). Time is
+the median per image on a T4 GPU over all 3,226 validation images, including our
+input wrapper; it is not yet a controlled latency measurement.}
+\label{tab:baseline}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & & & \multicolumn{3}{c}{AP50 by height} & \\
+\cmidrule(lr){4-6}
+Detector & AP50 & AP75 & \makecell{8--16\\(171)} & \makecell{16--32\\(340)} & \makecell{$\geq$32\\(730)} & ms \\
+\midrule
+RetinaFace-R50 & 0.872 & 0.576 & 0.466 & 0.835 & 0.961 & 68.4 \\
+SCRFD-10GF & 0.896 & 0.609 & 0.638 & 0.864 & 0.956 & 50.4 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=4.8cm,
+  ybar=1.5pt, bar width=10pt, enlarge x limits=0.15,
+  ymin=0, ymax=1.12, ytick={0,0.2,0.4,0.6,0.8,1.0},
+  ylabel={AP50}, ylabel style={font=\footnotesize},
+  symbolic x coords={8--16 px, 16--32 px, {$\geq$32 px}, all faces},
+  xtick=data, tick label style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\tiny, /pgf/number format/fixed, /pgf/number format/precision=2, /pgf/number format/fixed zerofill},
+  legend style={font=\scriptsize, at={(0.5,1.02)}, anchor=south, legend columns=2, draw=none, /tikz/every even column/.append style={column sep=8pt}},
+  ymajorgrids, grid style={draw=black!12},
+  axis line style={draw=black!60}
+]
+\addplot[fill=frameA!55, draw=frameA] coordinates {(8--16 px,0.466) (16--32 px,0.835) ({$\geq$32 px},0.961) (all faces,0.872)};
+\addplot[fill=frameB!45, draw=frameB] coordinates {(8--16 px,0.638) (16--32 px,0.864) ({$\geq$32 px},0.956) (all faces,0.896)};
+\legend{RetinaFace-R50, SCRFD-10GF}
+\end{axis}
+\end{tikzpicture}
+\caption{Clean-image AP50 by face height on the 200 validation images. Small faces
+are already the weak point before any damage is applied.}
+\label{fig:baseline}
+\end{figure}
+
+\subsection{First run of the restoration arms}\label{sec:firstrun}
+
+All restoration weights were downloaded from the official releases and matched their
+published SHA-256 hashes, and every arm (P0, P1, P2 with Real-ESRGAN $\times4$, P3
+with GFPGAN and with CodeFormer at $w = 0.5$, and Zero-DCE) ran end to end on four
+validation images of the condition \emph{s4\_blur}. Each image gave between one and
+seven candidates for P3. This run was made on a CPU because no GPU was free, so its
+timings are not used, and four images are far too few for any conclusion. We note
+what we saw only because it shaped the audit, and every point below is tested on the
+full data rather than claimed here:
 \begin{itemize}
-\item \pending{Overall effect: AP50 and AP75 of every pipeline and detector for each of the
-14 WIDER FACE conditions, with $\Delta$AP and 95\% confidence intervals (H1, H4).}
-\item \pending{Size versus detail: bicubic against Real-ESRGAN and face restoration (H2).}
-\item \pending{Face size: $\Delta$AP per effective-height group (H3).}
-\item \pending{Invented faces: hallucination rate, false detections on ChokePoint no-face
-frames, and the CodeFormer $w$ sweep (H5).}
-\item \pending{Image quality against detection gain (H6).}
-\item \pending{Real data: DARK FACE (with Zero-DCE) and ChokePoint.}
-\item \pending{The per-face rule against always / never restoring (H7), and accuracy gained
-per millisecond.}
-\item \pending{Failure cases (ChokePoint frames only).}
+\item Real-ESRGAN sharpened the background but turned small blurred faces into
+smeared shapes.
+\item GFPGAN produced sharp faces that, for small faces, often did not look like the
+same person; on one large face it gave a close likeness.
+\item GFPGAN also turned out-of-focus background shapes among the low-score candidates
+into clear faces, which is exactly the behaviour that the hallucination rate $H$
+(Eq.~\ref{eq:halluc}) measures.
+\item CodeFormer at $w = 0.5$ changed small faces much less than GFPGAN, but left
+visible square patches on two background candidates.
+\item Zero-DCE made the \emph{s4\_lowlight} images much brighter but also amplified
+the colour noise.
 \end{itemize}
 
-\section{Ablation Studies}\label{sec:ablation}
+\subsection{Status of the remaining experiments}\label{sec:status}
 
-\pending{Candidate threshold for P3, CodeFormer weight, candidate mode, and the inputs of
-the per-face rule.}
+Table~\ref{tab:status} lists every planned experiment and its state. A pilot on a
+subset of the validation images is now running on the GPU. It fixes the remaining
+design choices: whether the candidates of both detectors are pooled for P3, whether
+half-precision inference changes the results, and how many images the full run
+can afford. These choices will be committed together with the exact form of the
+per-face rule before the test images are scored.
+
+\begin{table}[t]
+\caption{State of the study at the time of writing.}
+\label{tab:status}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{0.62\columnwidth}l@{}}
+\toprule
+Step & State \\
+\midrule
+Degradation generator, 14 conditions, parameter logging & done \\
+Detector check against official WIDER evaluation & done \\
+Clean baseline on validation images & done \\
+ChokePoint face boxes (623 frames) & done \\
+All restoration arms run end to end & done \\
+Second annotation pass on 10\% of ChokePoint & planned \\
+Pilot: candidate pooling, half precision, timing & running \\
+Main runs on WIDER FACE test images (H1--H4, H6) & planned \\
+Invented-face audit and CodeFormer $w$ sweep (H5) & planned \\
+DARK FACE and ChokePoint runs & planned \\
+Per-face rule (H7) & planned \\
+\botrule
+\end{tabular}
+\end{table}

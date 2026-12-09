@@ -44,7 +44,7 @@ Numbers 1–31 match `literature_matrix.csv`.
 ## Supporting papers (verified)
 
 32. W. Yang, Y. Yuan, W. Ren, J. Liu, W. J. Scheirer, Z. Wang, et al. Advancing Image Understanding in Poor Visibility Environments: A Collective Benchmark Study. IEEE TIP 29, pp. 5737–5752, 2020. https://arxiv.org/abs/1904.04474
-33. Z. Cui, G.-J. Qi, L. Gu, S. You, Z. Zhang, T. Harada. Multitask AET with Orthogonal Tangent Regularity for Dark Object Detection. ICCV 2021, pp. 2553–2562.
+33. Z. Cui, G.-J. Qi, L. Gu, S. You, Z. Zhang, T. Harada. Multitask AET with Orthogonal Tangent Regularity for Dark Object Detection. ICCV 2021, pp. 2533–2542 (corrected 9 Dec from Crossref). doi:10.1109/ICCV48922.2021.00255
 34. Y. Jiang, W. Sun, Y. Zhou, X. Zhu, Y. Cao, J. Jia, Y. Li, S. Wu, D. Zhu, X. Min, G. Zhai. Surveillance Facial Image Quality Assessment: A Multi-dimensional Dataset and Lightweight Model. IEEE TCSVT, 2026. doi:10.1109/TCSVT.2026.3662100
 35. W. Chen, W. Lin, X. Xu, L. Lin, T. Zhao. Face Super-Resolution Quality Assessment Based on Identity and Recognizability. IEEE TBIOM 6(3), pp. 364–373, 2024.
 36. TaskGuard: Task-Conditioned Restoration Utility for Risk-Aware Object Detection. arXiv preprint, 2026. https://arxiv.org/abs/2609.08011 (authors to be copied from the PDF before citing)

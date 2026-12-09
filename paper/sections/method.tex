@@ -1,122 +1,299 @@
 \section{Methodology}\label{sec:method}
 
-\subsection{CCTV-style degradations}\label{sec:degradations}
+Our approach is an evaluation framework, not a new network (Fig.~\ref{fig:overview}).
+Every pipeline starts from the same degraded image, ends with the same frozen detector
+and is scored by the same code, so any difference between pipelines can only come from
+the preparation step.
 
-To control the damage exactly, we degrade clean images with a seeded generator.
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!70},
+  darr/.style={-{Stealth[length=1.8mm]}, semithick, dashed, draw=black!50},
+  grp/.style={draw=#1, dashed, rounded corners=3pt, inner sep=5pt},
+  glabel/.style={font=\scriptsize\itshape, anchor=south west, inner sep=1.5pt}
+]
+\node[box, text width=2.55cm] (src) at (0,1.35) {\textbf{Clean source}\\ WIDER FACE val\\ \scriptsize 800 images, stratified\\ \scriptsize by face size};
+\node[box, text width=2.9cm] (gen) at (3.45,1.35) {\textbf{Degradation generator $D_\theta$}\\ \scriptsize shrink $s\!\in\!\{2,4\}$ + blur,\\ \scriptsize motion, noise, H.264, low light\\ \scriptsize or compound (14 conditions)};
+\node[box, text width=2.55cm] (real) at (0,-1.45) {\textbf{Real degraded data}\\ DARK FACE (night)\\ ChokePoint (CCTV)};
+\node[box, text width=1.45cm, minimum height=1.05cm] (xd) at (6.15,0) {Degraded\\ image $x_d$};
+\node[box, text width=1.75cm, dashed] (ll) at (6.15,-1.75) {\textbf{LL} Zero-DCE\\ \scriptsize low-light sets};
+\begin{scope}[on background layer]
+\node[grp=frameA, fill=tintA, fit=(src)(gen)(real)(xd)(ll)] (g1) {};
+\end{scope}
+\node[glabel, text=frameA] at (g1.north west) {Input data};
+\node[box, text width=4.55cm, anchor=west] (p0) at (8.05,2.2) {\textbf{P0}\; no restoration \scriptsize(boxes mapped back by $s$)};
+\node[box, text width=4.55cm, anchor=west] (p1) at (8.05,1.15) {\textbf{P1}\; bicubic $\uparrow s$ \scriptsize(resolution control $U_s$)};
+\node[box, text width=4.55cm, anchor=west] (p2) at (8.05,0.1) {\textbf{P2}\; Real-ESRGAN $\uparrow s$ \scriptsize(general SR)};
+\node[box, text width=4.55cm, anchor=west] (p3) at (8.05,-1.2) {\textbf{P3}\; bicubic $\uparrow s$, then face restoration of candidates: GFPGAN, CodeFormer ($w$) \scriptsize(Fig.~\ref{fig:p3})};
+\begin{scope}[on background layer]
+\node[grp=frameC, fill=tintC, fit=(p0)(p1)(p2)(p3)] (g2) {};
+\end{scope}
+\node[glabel, text=frameC] at (g2.north west) {Preparation (pipelines)};
+\node[box, text width=2.15cm, minimum height=3.9cm] (det) at (14.55,0.45) {\textbf{Frozen detector $F$}\\[2pt] RetinaFace-R50\\ SCRFD-10GF\\[3pt] \scriptsize own resolution,\\ \scriptsize no internal resizing,\\ \scriptsize thresholds fixed\\ \scriptsize on validation};
+\begin{scope}[on background layer]
+\node[grp=frameB, fill=tintB, fit=(det)] (g3) {};
+\end{scope}
+\node[glabel, text=frameB] at (g3.north west) {Detection};
+\node[box, text width=3.1cm, anchor=west] (m1) at (16.25,1.95) {\textbf{Accuracy}\\ \scriptsize AP@0.5/0.75 by face size,\\ \scriptsize recall at fixed FPPI};
+\node[box, text width=3.1cm, anchor=west] (m2) at (16.25,0.7) {\textbf{Invented-face audit}\\ \scriptsize hallucination rate $H$,\\ \scriptsize no-face frames};
+\node[box, text width=3.1cm, anchor=west] (m3) at (16.25,-0.55) {\textbf{Quality and cost}\\ \scriptsize PSNR/SSIM/LPIPS,\\ \scriptsize time per image};
+\node[box, text width=3.1cm, anchor=west] (m4) at (16.25,-1.8) {\textbf{Analysis}\\ \scriptsize bootstrap CIs, Eq.~(\ref{eq:decomp}),\\ \scriptsize per-face rule (H7)};
+\begin{scope}[on background layer]
+\node[grp=frameD, fill=tintD, inner xsep=9pt, fit=(m1)(m2)(m3)(m4)] (g4) {};
+\end{scope}
+\node[glabel, text=frameD] at (g4.north west) {Evaluation};
+\draw[arr] (src) -- (gen);
+\draw[arr] (gen.east) -| (xd.north);
+\draw[arr] (real.east) -- ++(1.6,0) |- ($(xd.west)+(0,-0.25)$);
+\coordinate (split) at (7.5,0);
+\draw[semithick, draw=black!70] (xd.east) -- (split);
+\foreach \p in {p0,p1,p2,p3} { \draw[arr] (split) |- (\p.west); }
+\draw[darr] (xd.south) -- (ll.north);
+\draw[darr] (ll.east) -| ($(split)+(0,-0.55)$);
+\foreach \p in {p0,p1,p2,p3} { \draw[arr] (\p.east) -- (\p.east -| det.west); }
+\draw[arr] (det.east |- m1.west) -- (m1.west);
+\draw[arr] (det.east |- m2.west) -- (m2.west);
+\draw[arr] (det.east |- m3.west) -- (m3.west);
+\draw[arr] (m1.east) -- ++(0.13,0) |- (m4.east);
+\draw[semithick, draw=black!70] (m2.east) -- ++(0.13,0);
+\draw[semithick, draw=black!70] (m3.east) -- ++(0.13,0);
+\end{tikzpicture}}
+\caption{Overview of the study. Synthetic (WIDER FACE) and real (DARK FACE, ChokePoint)
+degraded images pass through four preparation pipelines, plus a low-light arm, before
+the same frozen detector. Every pipeline is scored by the same evaluation code, so a
+difference between pipelines can only come from the preparation step. P1 is the
+resolution control $U_s$ of Eq.~(\ref{eq:decomp}).}
+\label{fig:overview}
+\end{figure*}
+
+\subsection{CCTV-style degradation generator}\label{sec:degradations}
+
 Every condition first shrinks the image by $s \in \{2, 4\}$ with area interpolation,
-which models a person standing further from the camera. It then adds one of six
-types of damage, applied in the order they happen in a real camera: optical blur,
-motion blur, low light, sensor noise and video compression. The seventh option,
+which models a person standing further from the camera, and then applies one factor
+of Eq.~(\ref{eq:degr}) (Fig.~\ref{fig:generator}): Gaussian optical blur, linear motion
+blur with a random direction, sensor noise, a real H.264 encode and decode with
+\texttt{libx264}, or low exposure with sensor noise. A seventh option,
 \emph{compound}, applies all of them at a milder level, which is closer to real CCTV
 footage. Together with the clean shrunk image (\emph{none}) this gives
 $2 \times 7 = 14$ conditions.
 
-Light and noise are applied in linear light (after removing a gamma of 2.2). Noise
-has a signal-dependent part and a constant read-noise part, as in real sensors.
-Compression is a real H.264 encode and decode with \texttt{libx264}. For every image
-and condition, the parameters are drawn uniformly from the ranges in
-Table~\ref{tab:degradations}, using a seed derived from the image name and the
-condition, and every drawn value is logged. The same image therefore always
-receives the same damage, in every pipeline.
+Light and noise are applied in linear light. With $\gamma = 2.2$, a pixel value $v$
+in $[0,1]$ becomes $u = v^{\gamma}$, is scaled by the exposure $e$, and receives
+signal-dependent noise as in a real sensor:
+\begin{equation}
+\boxed{\;u' = e\,u + n,\qquad n \sim \mathcal{N}\!\big(0,\; a\,e\,u + b^2\big),\;}
+\label{eq:noise}
+\end{equation}
+where $a$ is the shot-noise gain and $b$ the read-noise level, before the result is
+clipped and converted back with $v' = u'^{1/\gamma}$. For every image and condition
+the parameters are drawn uniformly from the ranges in Table~\ref{tab:degradations},
+with a seed derived from the image name and the condition, and every drawn value is
+logged. The same image therefore always receives exactly the same damage, in every
+pipeline and in every run. The ranges were checked visually before any experiment.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  st/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=2pt, fill=white, minimum height=8.5mm, text width=1.25cm},
+  arr/.style={-{Stealth[length=1.6mm]}, semithick, draw=black!70}]
+\node[st, fill=tintA] (a) at (0,0) {Clean\\ image $x$};
+\node[st] (b) at (1.85,0) {Shrink\\ $\downarrow_s$};
+\node[st] (c) at (3.7,0) {Optical\\ blur $B_\sigma$};
+\node[st] (d) at (5.55,0) {Motion\\ blur $M_{\ell,\phi}$};
+\node[st] (e) at (5.55,-1.5) {Exposure\\ $L_e$};
+\node[st] (f) at (3.7,-1.5) {Sensor\\ noise $N_{a,b}$};
+\node[st] (g) at (1.85,-1.5) {H.264\\ coding $E_q$};
+\node[st, fill=tintD] (h) at (0,-1.5) {Degraded\\ image $x_d$};
+\foreach \u/\v in {a/b,b/c,c/d,d/e,e/f,f/g,g/h} \draw[arr] (\u) -- (\v);
+\begin{scope}[on background layer]
+\node[draw=frameB, dashed, rounded corners=2pt, fill=tintB, inner sep=3pt, fit=(e)(f)] (lin) {};
+\end{scope}
+\node[font=\scriptsize, text=frameB, anchor=north] at (lin.south) {linear light ($\gamma=2.2$), Eq.~(\ref{eq:noise})};
+\end{tikzpicture}
+\caption{Order of the degradation generator, following Eq.~(\ref{eq:degr}). Each
+condition uses the shrink step plus one factor (or all factors at a mild level for
+\emph{compound}); unused steps are the identity. Parameters are drawn with a seed
+derived from the image name and the condition, and every drawn value is logged.}
+\label{fig:generator}
+\end{figure}
 
 \begin{table}[t]
-\caption{Degradation types and parameter ranges. Every condition first shrinks the
-image by $s \in \{2, 4\}$. Blur and motion values are in pixels of the shrunk image;
-light and noise values are in linear light on a $[0,1]$ scale.}
+\caption{Degradation factors and parameter ranges. Blur and motion values are in pixels
+of the shrunk image; light and noise values are in linear light on a $[0,1]$ scale.}
 \label{tab:degradations}
 \centering
-\begin{tabular}{@{}lll@{}}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{0.17\columnwidth}L{0.36\columnwidth}L{0.36\columnwidth}@{}}
 \toprule
 Factor & Parameter & Range \\
 \midrule
 none & -- & -- \\
-blur & Gaussian $\sigma$ & 0.8 -- 1.6 \\
-motion & kernel length; angle & 3 -- 7 px; 0 -- 180$^\circ$ \\
-noise & shot gain; read std & 0.002 -- 0.010; 0.010 -- 0.030 \\
-h264 & x264 CRF & 32 -- 40 \\
-lowlight & exposure; fixed noise & 0.01 -- 0.05; shot 0.002, read 0.006 \\
-\multirow{3}{*}{compound} & $\sigma$; motion length & 0.4 -- 0.8; 2 -- 4 px \\
- & exposure; shot; read & 0.15 -- 0.35; 0.001 -- 0.004; 0.005 -- 0.012 \\
- & x264 CRF & 26 -- 30 \\
+blur & Gaussian $\sigma$ & 0.8--1.6 \\
+motion & length $\ell$; angle $\phi$ & 3--7 px; 0--180$^\circ$ \\
+noise & shot gain $a$; read std $b$ & 0.002--0.010; 0.010--0.030 \\
+h264 & x264 CRF $q$ & 32--40 \\
+lowlight & exposure $e$; noise $a$, $b$ & 0.01--0.05; 0.002, 0.006 \\
+\midrule
+compound & $\sigma$; $\ell$ & 0.4--0.8; 2--4 px \\
+ & exposure $e$ & 0.15--0.35 \\
+ & noise $a$; $b$ & 0.001--0.004; 0.005--0.012 \\
+ & CRF $q$ & 26--30 \\
 \botrule
 \end{tabular}
 \end{table}
 
-\pending{Figure: one ChokePoint frame under all 14 conditions (figures use ChokePoint only).}
-
 \subsection{Pipelines}\label{sec:pipelines}
 
-Figure~\ref{fig:pipelines} shows the pipelines. All of them start from the same
-degraded image $L$ and end with the same frozen detector.
+\textbf{P0, no restoration.} The detector runs on $x_d$ itself, and the boxes are scaled
+back by $s$. \textbf{P1, bicubic.} $x_d$ is enlarged by $s$ with bicubic interpolation;
+this is the resolution control $U_s$. \textbf{P2, Real-ESRGAN.} $x_d$ is enlarged by $s$
+with the official $\times2$ or $\times4$ Real-ESRGAN model \cite{wang2021realesrgan}.
+\textbf{P3, face restoration.} Only candidate faces are restored, as described in
+Section~\ref{sec:p3}. \textbf{LL, low-light enhancement.} For the low-light conditions
+and for DARK FACE, Zero-DCE \cite{guo2020zerodce} is applied to $x_d$ before P0 or P1.
 
-\begin{itemize}
-\item \textbf{P0, no restoration.} The detector runs on $L$ itself, and the boxes are
-scaled back by $s$.
-\item \textbf{P1, bicubic.} $L$ is enlarged by $s$ with bicubic interpolation. This is
-the resolution control.
-\item \textbf{P2, Real-ESRGAN.} $L$ is enlarged by $s$ with the official Real-ESRGAN
-$\times2$ or $\times4$ model \cite{wang2021realesrgan}.
-\item \textbf{P3, face restoration.} Starting from the P1 image, the detectors are run
-with a low score threshold (0.05) to collect candidate faces. Each candidate is
-aligned to the standard $512 \times 512$ face template using the five landmarks
-(eyes, nose, mouth corners) predicted by the detector, restored with GFPGAN v1.4
-\cite{wang2021gfpgan} or CodeFormer \cite{zhou2022codeformer}, and pasted back with
-a soft-edged mask. The detector then runs on the whole image.
-\item \textbf{LL, low-light enhancement.} For the low-light conditions and for DARK
-FACE, Zero-DCE \cite{guo2020zerodce} is applied to $L$ before P0 or P1.
-\end{itemize}
-
-Three details keep the comparison fair. First, every detector sees each image at its
-own resolution: RetinaFace runs at the original input size, and SCRFD receives the
+Three rules keep the comparison fair. First, every detector sees each image at its
+own resolution. RetinaFace runs at the original input size, and SCRFD receives the
 image pasted at scale one on a square canvas of 320, 640 or 1024 pixels, so neither
-detector resizes the image internally. Without this, a detector's own resizing could
-hide or add an upscaling effect. The long side of every input is capped at 1024
-pixels in all pipelines. Second, the alignment for P3 uses the detector's own
-landmarks rather than the separate face detector packaged with GFPGAN and
-CodeFormer, so no extra detector enters the comparison. Third, GFPGAN normally adds
-fresh random noise maps on every call, so the same face can give slightly different
-outputs. We use the fixed noise maps stored in the released weights, which makes
-every result reproducible. \pending{Candidate mode: candidates of both detectors merged
-and restored once, or restored per detector -- fixed after the pilot.}
+detector resizes the image internally; otherwise a detector's own resizing could hide
+or add an upscaling effect. The long side of every input is capped at 1024 pixels in
+all pipelines. Second, P3 uses the detector's own landmarks for alignment, not the
+separate face detector packaged with GFPGAN and CodeFormer, so no extra detector enters
+the comparison. Third, all random choices are seeded, and GFPGAN, which normally draws
+new random noise maps on every call, is run with the fixed noise maps stored in its
+released weights, so every result can be reproduced exactly.
 
-CodeFormer has a fidelity weight $w \in [0, 1]$: lower values rely more on the
-learned prior and less on the input. The main runs use $w = 0.5$. To test H5 we also
-run $w = 0.2$ and $w = 0.8$ on the test images at $s = 4$.
+\subsection{Face restoration arm and invented-face audit}\label{sec:p3}\label{sec:audit}
 
-\begin{figure}[t]
+The face restoration arm restores only regions that the detector already considers
+possible faces (Fig.~\ref{fig:p3}a). The detector is run on the bicubic image with a
+low score threshold of 0.05. For each candidate $c$, the five predicted landmarks
+$\{l_k\}$ (eyes, nose, mouth corners) are mapped to the standard landmarks $\{t_k\}$ of
+a $512{\times}512$ face template by the similarity transform
+\begin{equation}
+\boxed{\;T_c = \arg\min_{T \in \mathcal{S}} \sum_{k=1}^{5} \big\| T(l_k) - t_k \big\|^2,\;}
+\label{eq:align}
+\end{equation}
+where $\mathcal{S}$ is the set of rotations, uniform scalings and translations. The
+aligned crop is restored with GFPGAN v1.4 \cite{wang2021gfpgan} or CodeFormer
+\cite{zhou2022codeformer}, warped back with $T_c^{-1}$ and blended into the image with
+a soft-edged mask $m_c$,
+\begin{equation}
+\boxed{\;\hat{x} = m_c \odot T_c^{-1}\big(R(T_c(\tilde{x}))\big) + (1 - m_c) \odot \tilde{x},\;}
+\label{eq:paste}
+\end{equation}
+where $\tilde{x} = U_s(x_d)$ is the bicubic image. The detector then runs once on the
+whole image. CodeFormer's fidelity weight $w \in [0,1]$ controls how much it relies on
+its prior: lower values trust the input less. The main runs use $w = 0.5$, and
+$w \in \{0.2, 0.8\}$ are added on the test images at $s = 4$ to test H5.
+\pending{Candidate pooling: candidates of both detectors merged and restored once, or
+restored per detector; fixed after the pilot.}
+
+To audit invented faces (Fig.~\ref{fig:p3}b), let $\mathcal{C}_{\text{bg}}$ be the
+candidates whose intersection over union (IoU) with every annotated face, ignored
+faces included, is below 0.3. With $s_U(c)$ and $s_R(c)$ the detector scores before and
+after restoration and $\tau$ the operating threshold, the hallucination rate is
+\begin{equation}
+\boxed{\;H = \frac{\left|\{\,c \in \mathcal{C}_{\text{bg}} : s_U(c) < \tau \le s_R(c)\,\}\right|}{|\mathcal{C}_{\text{bg}}|},\;}
+\label{eq:halluc}
+\end{equation}
+the share of background candidates that restoration lifts above the threshold. On
+ChokePoint frames that contain no person, every detection is false, which gives a
+second estimate that does not depend on how the candidates are defined.
+
+\begin{figure*}[t]
 \centering
-\resizebox{\linewidth}{!}{%
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
-  font=\small,
-  box/.style={draw, rounded corners=2pt, minimum height=8mm, align=center, inner sep=4pt},
-  pipe/.style={box, text width=44mm},
-  arr/.style={-{Stealth[length=2mm]}, thick}]
-\node[box] (clean) at (0,0) {Clean\\image $I$};
-\node[box] (deg) at (2.6,0) {Degradation $D_c$\\$\downarrow s$ + damage};
-\node[box] (lr) at (5.4,0) {Low-res\\image $L$};
-\node[pipe] (p0) at (9.6,2.1) {P0: none};
-\node[pipe] (p1) at (9.6,0.85) {P1: bicubic $\uparrow s$ (control)};
-\node[pipe] (p2) at (9.6,-0.4) {P2: Real-ESRGAN $\uparrow s$};
-\node[pipe] (p3) at (9.6,-1.9) {P3: bicubic $\uparrow s$, candidates,\\align, GFPGAN / CodeFormer,\\paste back};
-\node[box] (det) at (14.0,0) {Frozen detector\\RetinaFace / SCRFD};
-\node[box] (eval) at (17.4,0) {Boxes in original\\coordinates vs.\ $G$};
-\draw[arr] (clean) -- (deg);
-\draw[arr] (deg) -- (lr);
-\foreach \p in {p0,p1,p2,p3} { \draw[arr] (lr.east) -- (\p.west); \draw[arr] (\p.east) -- (det.west); }
-\draw[arr] (det) -- (eval);
+  font=\footnotesize,
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white, text width=#1},
+  box/.default=2.2cm,
+  dec/.style={draw=black!65, diamond, aspect=2.1, align=center, inner sep=0.5pt, fill=tintB, font=\scriptsize},
+  outc/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, font=\scriptsize\scshape},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!70},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}
+]
+\node[font=\small\bfseries, anchor=west] at (-1.1,1.05) {(a) Face restoration arm P3};
+\node[box=2.0cm] (a1) at (0,0) {Bicubic image\\ \scriptsize $\tilde{x}=U_s(x_d)$};
+\node[box=2.4cm, right=0.55cm of a1] (a2) {Detector $F$, score $\geq 0.05$\\ \scriptsize candidates + 5 landmarks};
+\node[box=2.4cm, right=0.55cm of a2] (a3) {Similarity warp $T_c$\\ \scriptsize to $512{\times}512$ template};
+\node[box=3.1cm, right=0.55cm of a3, fill=tintC] (a4) {Restorer $R$\\ \scriptsize GFPGAN v1.4 or\\ \scriptsize CodeFormer ($w$)};
+\node[box=2.3cm, right=0.55cm of a4] (a5) {Inverse warp $T_c^{-1}$,\\ \scriptsize soft-mask paste};
+\node[box=2.3cm, right=0.55cm of a5, fill=tintB] (a6) {Detector $F$ on full\\ \scriptsize image, frozen $\tau$};
+\foreach \u/\v in {a1/a2,a2/a3,a3/a4,a4/a5,a5/a6} \draw[arr] (\u) -- (\v);
+\node[font=\small\bfseries, anchor=west] at (-1.1,-1.35) {(b) Invented-face audit};
+\node[box=2.0cm] (b1) at (0,-2.55) {Restored\\ candidate $c$};
+\node[dec, right=0.55cm of b1] (b2) {IoU $\geq 0.3$ with\\ any annotated\\ face?};
+\node[outc, right=0.75cm of b2, text width=2.0cm] (b3) {face candidate\\ \normalfont\scriptsize scored in AP};
+\node[dec, below=0.45cm of b2] (b4) {$s_U(c) < \tau \le s_R(c)$?};
+\node[outc, right=0.75cm of b4, text width=2.0cm, fill=tintD] (b5) {invented face\\ \normalfont\scriptsize counted in $H$};
+\node[outc, left=0.55cm of b4, text width=1.6cm] (b6) {not\\ \normalfont\scriptsize counted};
+\draw[arr] (b1) -- (b2);
+\draw[arr] (b2) -- node[lab]{yes} (b3);
+\draw[arr] (b2) -- node[lab]{no} (b4);
+\draw[arr] (b4) -- node[lab]{yes} (b5);
+\draw[arr] (b4) -- node[lab]{no} (b6);
+\node[box=2.3cm] (n1) at (10.6,-2.55) {ChokePoint frames\\ \scriptsize with no person};
+\node[box=2.3cm, right=0.55cm of n1, fill=tintC] (n2) {Same pipelines\\ \scriptsize P0--P3};
+\node[dec, right=0.55cm of n2] (n3) {any detection\\ at $\tau$?};
+\node[outc, below=0.45cm of n3, text width=2.0cm, fill=tintD] (n4) {false detection\\ \normalfont\scriptsize per frame};
+\draw[arr] (n1) -- (n2); \draw[arr] (n2) -- (n3); \draw[arr] (n3) -- node[lab]{yes} (n4);
 \end{tikzpicture}}
-\caption{The pipelines compared in this study. Only the preparation step between the
-degraded image and the frozen detector changes. P1 is the resolution control: it
-enlarges the image exactly like P2 and P3 but adds no new detail.}
-\label{fig:pipelines}
-\end{figure}
+\caption{Decision flows of the face restoration arm and of the invented-face audit. (a)
+Only regions that the detector already considers possible faces are restored, using the
+detector's own landmarks (Eqs.~\ref{eq:align}--\ref{eq:paste}). (b) A candidate that
+overlaps no annotated face (ignored faces included) and crosses the frozen threshold
+$\tau$ only after restoration counts as an invented face (Eq.~\ref{eq:halluc}); frames
+with no person give a second estimate.}
+\label{fig:p3}
+\end{figure*}
 
 \subsection{When to restore: a per-face rule}\label{sec:gate}
 
-Restoration may help some faces and harm others. We therefore test a simple rule
-that decides, for each candidate face, whether its restored version is used. The rule
-uses three inputs available at test time: the candidate's height in pixels, the
-detector's score on the bicubic image, and a blur measure of the candidate region.
-It is fitted on the validation images only, as either fixed thresholds or a logistic
-regression, and compared with always restoring and never restoring.
-\pending{Exact definition of the rule and the blur measure, fixed before any test run.}
+Restoration may help some faces and harm others, so we also test a simple rule that
+decides, for each candidate, whether its restored version is used (Fig.~\ref{fig:gate}).
+The rule uses three inputs that are available at test time: the candidate height
+$h_c$ in pixels, its detector score $s_U(c)$ on the bicubic image, and a blur measure
+$b_c$ of the candidate region. In its logistic form,
+\begin{equation}
+\boxed{\begin{aligned}
+z_c &= \beta_0 + \beta_1 \log h_c + \beta_2\, s_U(c) + \beta_3\, b_c,\\
+g(c) &= \mathbf{1}\big[\,\sigma(z_c) \ge 0.5\,\big],
+\end{aligned}}
+\label{eq:gate}
+\end{equation}
+where $\sigma$ is the logistic function and the coefficients $\beta$ are fitted on the
+validation images only, with the label ``restoration raised the score of a true face
+or lowered the score of a background candidate''. A threshold version with one cut on
+each input is fitted in the same way, and both are compared with always restoring
+($g \equiv 1$) and never restoring ($g \equiv 0$).
+\pending{Exact blur measure and fitting details, fixed and committed before any test run.}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white, text width=#1},
+  box/.default=2.0cm,
+  dec/.style={draw=black!65, diamond, aspect=1.9, align=center, inner sep=0.5pt, fill=tintB, font=\scriptsize},
+  arr/.style={-{Stealth[length=1.6mm]}, semithick, draw=black!70},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+\node[box=3.6cm] (c) at (0,0) {Candidate $c$ on the bicubic image};
+\node[box=3.6cm, fill=tintA, below=0.4cm of c] (f) {Inputs: height $h_c$, score $s_U(c)$,\\ blur measure $b_c$};
+\node[dec, below=0.4cm of f] (g) {$g(c)=1$?\\ Eq.~(\ref{eq:gate})};
+\node[box=1.55cm, fill=tintC, right=0.35cm of g] (r) {Use restored\\ face (P3)};
+\node[box=1.55cm, left=0.35cm of g] (k) {Keep bicubic\\ face (P1)};
+\draw[arr] (c) -- (f); \draw[arr] (f) -- (g);
+\draw[arr] (g) -- node[lab]{yes} (r);
+\draw[arr] (g) -- node[lab]{no} (k);
+\end{tikzpicture}
+\caption{The per-face restore-or-not rule. The rule is fitted on validation images only
+and compared with always and never restoring.}
+\label{fig:gate}
+\end{figure}

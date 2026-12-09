@@ -2,56 +2,114 @@
 
 \subsection{Datasets}\label{sec:data}
 
-We use three datasets that cover different parts of the problem
-(Table~\ref{tab:data}). Only public data is used, and no images are redistributed.
+We use three public datasets that cover different parts of the problem
+(Table~\ref{tab:data}). No image is redistributed, and all example images in this
+paper are taken from ChokePoint.
 
 \textbf{WIDER FACE} \cite{yang2016wider}. We use the validation set, because its
 annotations are public. Faces outside the official \emph{Hard} evaluation list are
-treated as \emph{ignore}: almost all of them are smaller than 10 pixels, their boxes
-are unreliable, and after shrinking by four they would be under 3 pixels tall. From
-the 3,226 validation images we select 800 images with 1 to 60 scored faces each,
-balanced over four groups of median face height (quartiles), and split them into 200
-validation and 600 test images with the same balance (seed 2026). The selection
-contains 5,160 scored faces. Because the original image is known, WIDER FACE lets us
-control the damage exactly and compute image quality metrics against a clean
-reference.
+marked \emph{ignore}: almost all of them are smaller than 10 pixels, their boxes are
+unreliable, and after shrinking by four they would be under 3 pixels tall. From the
+3,226 validation images we select 800 images with 1 to 60 scored faces each,
+balanced over the four quartiles of median face height, and split them into 200
+validation and 600 test images with the same balance (seed 2026). Because the clean
+image is known, WIDER FACE lets us control the damage exactly and compute image
+quality metrics against a clean reference.
 
 \textbf{DARK FACE} \cite{yang2020ug2}. Real night-time images with real sensor noise
 and face boxes. We use 600 of the 6,000 labelled images (150 validation, 450 test).
-No clean reference exists, so no reference-based image quality metric is computed
-on this set.
+No clean reference exists, so no reference-based quality metric is computed on this
+set.
 
 \textbf{ChokePoint} \cite{wong2011chokepoint}. Video of people walking through a
-portal, recorded by surveillance-style cameras (800$\times$600 pixels, 30 frames per
-second). Its ground truth gives the eye positions of one person per frame and no face
-boxes, so we built our own boxes. A draft box was computed from the two eye
-positions with a fixed rule, whose size and offset (in units of the eye distance)
-were measured from the boxes of both detectors on 150 validation faces each. Faces of
-other visible people were suggested by RetinaFace. All 623 frames were then checked
-by hand by the first author: 559 drafts were accepted, and 64 frames were corrected in
-the makesense.ai tool, mainly to add missing faces and to mark reflections in a glass
-door and very small or hidden faces as \emph{ignore}. We take about ten frames per
-person walking through the portal, spread from far to near, from the frontal camera
-of three sequences, plus frames without any person, which serve as face-free
-controls. Frames of one video sequence never appear in both splits.
+portal, recorded by surveillance-style cameras at $800{\times}600$ pixels and 30
+frames per second. We use the frontal camera of three sequences: P1E\_S2 (indoor) for
+validation and P1E\_S1 (indoor) and P2E\_S1 (outdoor) for testing, so frames of one
+sequence never appear in both splits. From each walk of a person through the portal
+we take about ten frames, evenly spaced from far to near, and we add frames that are
+at least 60 frames away from any annotated person and contain no face. These
+face-free frames (20 for validation and 50 per test sequence) are used to count false
+detections. No model is trained on any data, so the same people appearing in several
+sequences does not leak information into the results; only thresholds are chosen on
+validation.
+
+\subsection{ChokePoint face boxes}\label{sec:annot}
+
+The ChokePoint ground truth gives the two eye positions of one person per frame, but
+no face boxes, and other visible people are not labelled. We therefore built face
+boxes in four steps (Fig.~\ref{fig:annot}). First, a draft box is computed from the
+left and right eye positions $l$ and $r$. With the eye distance $d = \|l - r\|$ and
+the eye midpoint $m = (l + r)/2$, the box has centre and size
+\begin{equation}
+\boxed{\;c = m + d\,(\delta_x, \delta_y),\qquad (w, h) = d\,(W, H),\;}
+\label{eq:eyebox}
+\end{equation}
+where $W$, $H$, $\delta_x$ and $\delta_y$ are the median box geometry of RetinaFace
+and SCRFD detections matched to the annotated eyes of 150 validation faces per
+detector, averaged over the two detectors. The measured values are $W = 2.15$,
+$H = 2.91$, $\delta_x = 0.06$ and $\delta_y = 0.22$ eye distances; the two detectors
+differed by at most 0.05 in each value. Second, detections of RetinaFace with score
+$\geq 0.5$ that do not overlap the labelled person are added as suggestions for other
+faces (68 in total). Third, the first author checked every frame by hand: 559 frames
+were accepted as they were and 64 were marked for correction. Fourth, these 64 frames
+were corrected in the makesense.ai tool, mainly to add missing faces and to mark
+faces as \emph{ignore} when they were reflections in a glass door, very small or
+mostly hidden. An \emph{ignore} face counts neither as a hit nor as a false detection.
+A written guide fixed these rules before the check started.
+
+Because the box rule and the suggestions come from the two detectors under study,
+the drafts could favour them. The manual check of every frame and the added faces
+limit this effect, and it applies equally to all pipelines, which are compared with
+each other rather than with the detectors' published accuracy.
 \pending{Agreement of a second annotation pass on 10\% of the frames.}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!65, rounded corners=1.5pt, align=center, inner sep=3pt, fill=white, text width=#1},
+  box/.default=2.5cm,
+  dec/.style={draw=black!65, diamond, aspect=2.0, align=center, inner sep=0.5pt, fill=tintB, font=\scriptsize},
+  arr/.style={-{Stealth[length=1.6mm]}, semithick, draw=black!70},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+\node[box=2.6cm, fill=tintA] (g) at (0,0) {ChokePoint ground truth\\ \scriptsize eye positions, one\\ \scriptsize person per frame};
+\node[box=2.6cm, right=0.6cm of g] (r) {Draft box from eyes\\ \scriptsize Eq.~(\ref{eq:eyebox}), rule fitted\\ \scriptsize on validation faces};
+\node[box=2.6cm, right=0.6cm of r] (s) {Add suggestions\\ \scriptsize RetinaFace, score $\geq 0.5$,\\ \scriptsize not on labelled person};
+\node[dec, below=0.55cm of s] (c) {Pass 1: frame\\ correct?};
+\node[box=2.4cm, left=0.75cm of c] (ok) {Accept draft\\ \scriptsize 559 frames};
+\node[box=2.4cm, below=0.5cm of c, fill=tintB] (fix) {Fix in makesense.ai\\ \scriptsize 64 frames: add faces,\\ \scriptsize mark \emph{ignore}};
+\node[box=2.8cm, fill=tintD] (f) at (fix -| r) {Final ground truth\\ \scriptsize 623 frames, 516 faces,\\ \scriptsize 55 ignore, 120 no-face};
+\draw[arr] (g) -- (r); \draw[arr] (r) -- (s); \draw[arr] (s) -- (c);
+\draw[arr] (c) -- node[lab]{yes} (ok);
+\draw[arr] (c) -- node[lab]{no} (fix);
+\draw[arr] (fix) -- (f);
+\draw[arr] (ok.south) -- (ok.south |- f.north);
+\end{tikzpicture}}
+\caption{Building the ChokePoint face boxes. Every one of the 623 frames was checked
+by hand; the counts are for validation and test together.}
+\label{fig:annot}
+\end{figure}
 
 \begin{table}[t]
 \caption{Data used in this study. WIDER FACE carries our synthetic damage; DARK FACE
-and ChokePoint are real low-light and real surveillance images. ``No-face'' frames
-contain no annotated face and are used to count false detections.}
+and ChokePoint are real low-light and real surveillance images. Faces are the scored
+(non-ignored) faces; no-face frames contain no face and are used to count false
+detections.}
 \label{tab:data}
 \centering
-\begin{tabular}{@{}llrrr@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrr@{}}
 \toprule
-Dataset & Split & Images & Faces & No-face \\
+Dataset & Split & Images & Faces & Ignore & No-face \\
 \midrule
-\multirow{2}{*}{WIDER FACE} & validation & 200 & 1,241 & -- \\
- & test & 600 & 3,919 & -- \\
-\multirow{2}{*}{DARK FACE} & validation & 150 & \pending{n} & -- \\
- & test & 450 & \pending{n} & -- \\
-\multirow{2}{*}{ChokePoint} & validation & 120 & 101 & 20 \\
- & test & 503 & 415 & 100 \\
+\multirow{2}{*}{WIDER FACE} & val & 200 & 1,241 & -- & -- \\
+ & test & 600 & 3,919 & -- & -- \\
+\multirow{2}{*}{DARK FACE} & val & 150 & \pending{n} & -- & -- \\
+ & test & 450 & \pending{n} & -- & -- \\
+\multirow{2}{*}{ChokePoint} & val & 120 & 101 & 1 & 20 \\
+ & test & 503 & 415 & 54 & 100 \\
 \botrule
 \end{tabular}
 \end{table}
@@ -60,74 +118,61 @@ Dataset & Split & Images & Faces & No-face \\
 
 We use two widely used pretrained detectors and never fine-tune them: RetinaFace with
 a ResNet-50 backbone \cite{deng2020retinaface}, from the facexlib package, and
-SCRFD-10GF \cite{guo2022scrfd}, from the insightface package. Detections are kept
-down to a score of 0.02 so that full precision--recall curves can be computed.
-
-To check that our detector code is correct, we ran RetinaFace on all 3,226 clean
-WIDER FACE validation images and scored it with a re-implementation of the official
-WIDER FACE evaluation code. The result is within 0.44 AP points of the published
-numbers (Table~\ref{tab:check}). SCRFD's published numbers were measured at a
-different input size (640 pixels), so they are not directly comparable; at the
-original image size it does better on the \emph{Hard} setting, as expected for small
-faces.
-
-\begin{table}[t]
-\caption{Detector check on all 3,226 clean WIDER FACE validation images with the
-official evaluation protocol (AP, \%). RetinaFace is compared with its published
-original-scale result; the published SCRFD result uses 640-pixel inputs and is shown
-only for reference.}
-\label{tab:check}
-\centering
-\begin{tabular}{@{}lccc@{}}
-\toprule
-Detector & Easy & Medium & Hard \\
-\midrule
-RetinaFace-R50 (ours) & 95.38 & 93.86 & 83.99 \\
-RetinaFace-R50 (published) & 95.48 & 94.04 & 84.43 \\
-SCRFD-10GF (ours, original size) & 93.51 & 93.09 & 88.68 \\
-SCRFD-10GF (published, 640 px) & 95.40 & 94.01 & 82.80 \\
-\botrule
-\end{tabular}
-\end{table}
+SCRFD-10GF \cite{guo2022scrfd}, from the insightface package. Both return five
+facial landmarks with every box, which the face restoration arm needs. Detections are
+kept down to a score of 0.02 so that full precision--recall curves can be computed.
 
 \subsection{Evaluation protocol}\label{sec:protocol}
 
 All detections are mapped back to the original image and compared with the original
-annotations. A detection matches a face if their intersection over union (IoU) is
-at least 0.5. We report average precision (AP) at IoU 0.5 and 0.75. Faces are grouped
-by their \emph{effective} height, which is their height after shrinking:
-$<8$, 8--16, 16--32 and $\ge 32$ pixels. A detection that overlaps an \emph{ignore}
-face counts neither as correct nor as a false detection.
+annotations. A detection matches a face if their intersection over union is at least
+0.5; we report average precision at IoU 0.5 (AP50) and 0.75 (AP75). Faces are grouped
+by their \emph{effective} height, the height that the detector actually sees after
+shrinking,
+\begin{equation}
+\boxed{\;h_{\text{eff}} = h / s,\;}
+\label{eq:heff}
+\end{equation}
+into the groups $<8$, 8--16, 16--32 and $\geq 32$ pixels, so that a face is compared
+with faces that were equally small in the degraded image.
 
 Because a deployed system works at one threshold, we also report recall at a fixed
-number of false detections per image. The threshold is chosen on the validation split
-and used unchanged on the test split.
+number of false detections per image (FPPI). The threshold $\tau$ that reaches the
+chosen FPPI is found on the validation split and used unchanged on the test split; the
+same $\tau$ is used for the hallucination rate $H$ of Eq.~(\ref{eq:halluc}) and for the
+false detections on face-free ChokePoint frames.
 
-\textbf{Invented faces.} We call a candidate a \emph{background} candidate if its IoU
-with every annotated face, including ignored ones, is below 0.3. The
-\emph{hallucination rate} is the share of background candidates whose detection score
-crosses the operating threshold after restoration but not before. On the ChokePoint
-frames without any person, every detection is false, which gives a direct measure of
-invented faces.
-
-\textbf{Quality and cost.} On WIDER FACE we compute PSNR, SSIM and LPIPS against the
+On WIDER FACE we also compute PSNR, SSIM \cite{wang2004ssim} and LPIPS \cite{zhang2018lpips} against the
 clean image, on the whole image and on face regions, and relate them to the change in
-AP (H6). We measure the time of every step on the GPU and report the accuracy gained
-per added millisecond.
+AP (H6). The time of every step is measured on the same GPU, after a warm-up, and
+reported as milliseconds per image.
 
-\textbf{Statistics.} Differences between pipelines are paired, because every pipeline
-sees the same images. We report 95\% confidence intervals from 1,000 bootstrap
-resamples of images; on ChokePoint we resample whole person walks, because frames of
-the same walk are not independent. Because we compare many conditions, pipelines and
-detectors, the tests behind each hypothesis are corrected for multiple comparisons
-with the Holm--Bonferroni method. We also treat any difference smaller than one AP
-point as having no practical effect, even when it is statistically clear. All
-protocol decisions were written down and committed before the test data was used.
+\subsection{Statistics}\label{sec:stats}
+
+Differences between pipelines are paired, because every pipeline sees the same
+images. For a difference $\Delta = \mathrm{AP}(F\!\circ\!P_1) - \mathrm{AP}(F\!\circ\!P_2)$
+we draw $B = 1{,}000$ bootstrap resamples of the test images, recompute $\Delta^{*}_b$
+on each, and report the 95\% interval
+\begin{equation}
+\boxed{\;\mathrm{CI}_{95} = \big[\,q_{0.025}(\Delta^{*}),\; q_{0.975}(\Delta^{*})\,\big],\;}
+\label{eq:ci}
+\end{equation}
+where $q_p$ is the $p$-quantile of the resampled differences. On ChokePoint we
+resample whole person walks instead of frames, because frames of the same walk are not
+independent. A pipeline is said to help (or harm) only if the whole interval lies
+above $+0.01$ (or below $-0.01$); a difference whose interval lies inside one AP
+point of zero is reported as having no practical effect. For each confirmatory test a
+two-sided p-value is taken from the same resamples, and the tests of each hypothesis
+(for H1, all condition, pipeline and detector combinations) are corrected with the
+Holm--Bonferroni method \cite{holm1979}. All other comparisons are reported as
+descriptive. These rules were committed to the code repository before any test image
+was scored.
 
 \subsection{Implementation}\label{sec:impl}
 
-All experiments run on Google Colab with an NVIDIA Tesla T4 GPU, Python 3.13 and
-PyTorch \pending{version}. Restoration models use the official released weights,
-checked by SHA-256. The code, the degradation generator, the image lists, all
-parameters and our ChokePoint annotations are available at
+All experiments run on Google Colab with an NVIDIA Tesla T4 GPU (16\,GB), Python 3.13
+and PyTorch 2.14. The restoration networks are loaded from the official released
+weights, each checked against its SHA-256 hash, through small copies of the original
+model code. The code, the degradation generator, the image lists, all drawn
+parameters and our ChokePoint face boxes are available at
 \url{https://github.com/ananya-csai/face-restoration-cctv-detection}.
