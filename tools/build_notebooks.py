@@ -828,7 +828,7 @@ NB["08_chokepoint_merge.ipynb"] = [
 Needs: `review_pass1.csv` (notebook 07) and every `done_*.zip` from makesense.ai in
 Drive `outputs/chokepoint_annot/reviewed/`. CPU is enough.
 
-Writes Drive `outputs/chokepoint_annot/final_v1/` (`labels/*.txt`, `labels.txt`,
+Writes Drive `outputs/chokepoint_annot/final_v1/` (`labels_final_v1.zip`, `labels.txt`,
 `gt_final_v1.csv`, `merge_report.json`) and shows the frames whose boxes changed.
 """),
     BOOT, INSTALL,
@@ -863,7 +863,8 @@ if rep['fix_now_empty']:
     code(r'''
 # Write the final labels and a summary table
 assert not rep['unit_without_export'] and not rep['not_reviewed'], 'fix the problems above first'
-OUTF = A / 'final_v1'
+# write locally first (Drive is very slow with hundreds of small files), then copy one zip to Drive
+OUTF = Path('/content/final_v1')
 if OUTF.exists():
     shutil.rmtree(OUTF)
 (OUTF / 'labels').mkdir(parents=True)
@@ -881,9 +882,13 @@ for r in man.to_dict('records'):
 gt = pd.DataFrame(rows)
 gt.to_csv(OUTF / 'gt_final_v1.csv', index=False)
 (OUTF / 'merge_report.json').write_text(json.dumps(rep, indent=1))
+DRV = A / 'final_v1'; DRV.mkdir(exist_ok=True)
+shutil.make_archive(str(DRV / 'labels_final_v1'), 'zip', OUTF / 'labels')
+for f in ('gt_final_v1.csv', 'merge_report.json', 'labels.txt'):
+    shutil.copy(OUTF / f, DRV / f)
 print(gt.groupby(['split', 'unit']).agg(frames=('image', 'size'), faces=('n_face', 'sum'), ignore=('n_ignore', 'sum'),
                                         empty_frames=('n_face', lambda x: int((x == 0).sum()))))
-print('saved to', OUTF)
+print('saved to', DRV, '(labels in labels_final_v1.zip)')
 '''),
     code(r'''
 # Look at 8 frames that were fixed (pink = face, orange = ignore)
