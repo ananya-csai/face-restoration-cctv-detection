@@ -118,6 +118,11 @@ ChokePoint details (v0.4, after inspecting the data on 8 Dec):
   matched boxes 0.727; 59 of 62 frames identical in count and matching. Differences:
   P1E_S1_C1_00000856 (one box each, no match at IoU 0.5), P2E_S1_C3.1_00002299 and
   P2E_S1_C3.1_00002774 (one extra box in pass 2). Ground truth left unchanged.
+  Box size (matched pairs): pass-2 boxes median 0.93x width and 0.89x height of the
+  final boxes. Cause: pass-1 drafts follow the detectors' box style (eye rule), pass 2
+  was drawn tight by hand. Frame 00000856: near-camera face with lowered head; the
+  eye-rule box is larger than the face (noted as a limitation). Extra boxes in
+  2299/2774 are faint reflections in the glass door.
 - Consequence (v0.6, 9 Dec, before any test run): the two passes agree well on
   *which* faces exist but only moderately on exact box placement (mean IoU 0.73,
   close to the 0.75 threshold). On ChokePoint, AP50 is the main metric; AP75 is not
