@@ -908,6 +908,88 @@ plt.figure(figsize=(20, 5 * len(tiles) // 4)); plt.imshow(grid[..., ::-1]); plt.
 '''),
 ]
 
+# --------------------------------------------------------------------------- 10
+NB["10_chokepoint_agreement.ipynb"] = [
+    md("""
+# 10 — ChokePoint: second annotation pass on 10% of the frames (agreement check)
+
+Reviewers will ask how reliable our hand-made ChokePoint boxes are. We answer it by
+labelling about 10% of the frames **a second time, from scratch**, and comparing the two
+passes. CPU is enough; no GPU needed.
+
+1. Run cells 1–3. Cell 3 writes `agreement/pass2_package.zip` to Drive: **images only,
+   no boxes** (so you are not copying your first pass).
+2. Label them in makesense.ai exactly as before (same guide:
+   `docs/data/chokepoint_annotation_guide.md`, labels `face` then `ignore`), but this
+   time there is nothing to import — draw every box yourself.
+3. Export YOLO, upload the zip to Drive `outputs/chokepoint_annot/agreement/` named
+   `pass2_export.zip`.
+4. Run cell 4. It prints the agreement numbers. Send Claude a screenshot of the output.
+
+Rules for honesty: do not open your first-pass labels while doing this, and do not
+"fix" the first pass afterwards based on what you see here — we report the numbers as
+they come out.
+"""),
+    BOOT,
+    code(r'''
+# 1. Load the final ground truth and the manifest
+import json, zipfile, shutil, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import colab, chokepoint as cp
+
+dirs = colab.drive_dirs()
+A = dirs['outputs'] / 'chokepoint_annot'
+AG = A / 'agreement'; AG.mkdir(exist_ok=True)
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+FIN = Path('/content/final_v1_labels')
+if not FIN.exists():
+    with zipfile.ZipFile(A / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(FIN)
+man = pd.read_csv(PKG / 'manifest_v1.csv', dtype={'frame': str, 'person': str})
+print(len(man), 'frames in the manifest |', len(list(FIN.glob('*.txt'))), 'final label files')
+'''),
+    code(r'''
+# 2. Draw the 10% sample (fixed seed, every sequence, frames with and without a person)
+SAMPLE = cp.agreement_sample(man, frac=0.10, seed=2026)
+pd.DataFrame({'image': SAMPLE}).to_csv(AG / 'sample.csv', index=False)
+print(len(SAMPLE), 'frames')
+print(man[man.image.isin(SAMPLE)].groupby(['unit', 'kind']).size())
+'''),
+    code(r'''
+# 3. Package: images only (no boxes) + labels.txt for makesense.ai
+zp = AG / 'pass2_package.zip'
+with zipfile.ZipFile(zp, 'w') as z:
+    z.write(PKG / 'labels.txt', 'labels.txt')
+    for n in SAMPLE:
+        z.write(PKG / 'images' / n, f'images/{n}')
+print('saved', zp, '-> download it, unzip, label in makesense.ai, export YOLO,')
+print('then upload the export to', AG, 'as pass2_export.zip')
+'''),
+    code(r'''
+# 4. Compare pass 2 with the final ground truth (run after uploading pass2_export.zip)
+SAMPLE = pd.read_csv(AG / 'sample.csv').image.tolist()
+stems = [Path(n).stem for n in SAMPLE]
+first = {s: (FIN / f'{s}.txt').read_text() if (FIN / f'{s}.txt').exists() else '' for s in stems}
+second = {s: '' for s in stems}            # makesense writes no file for a frame with no boxes
+with zipfile.ZipFile(AG / 'pass2_export.zip') as z:
+    for n in z.namelist():
+        st = Path(n).stem
+        if n.endswith('.txt') and st in second:
+            second[st] = z.read(n).decode()
+got = sum(bool(v.strip()) for v in second.values())
+print(got, 'of', len(stems), 'frames have boxes in pass 2')
+per_frame, summ = cp.box_agreement(first, second)
+per_frame.to_csv(AG / 'agreement_per_frame.csv', index=False)
+(AG / 'agreement_summary.json').write_text(json.dumps(summ, indent=1))
+print(json.dumps(summ, indent=1))
+diff = per_frame[(per_frame.n_first != per_frame.n_second) | (per_frame.matched != per_frame.n_first)]
+print(len(diff), 'frames differ:'); print(diff[['image_id', 'n_first', 'n_second', 'matched', 'same_class']].to_string(index=False))
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""

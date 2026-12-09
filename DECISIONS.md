@@ -105,7 +105,14 @@ ChokePoint details (v0.4, after inspecting the data on 8 Dec):
   test P1E_S1_C1 250 frames, 212 faces, 10 ignore, 50 without a face;
   test P2E_S1_C3 (sessions .1 + .2) 253 frames, 203 faces, 44 ignore, 50 without a face.
   Most `ignore` boxes are reflections in the outdoor glass door and the distant
-  person in P1E_S1_C1. Second-pass agreement check (10%) still to do.
+  person in P1E_S1_C1.
+- Agreement check (fixed 9 Dec, before the second pass): notebook 10 draws 10% of
+  the frames per sequence and per kind (person / no person), seed 2026 (62 frames).
+  Ananya labels them again from scratch (images only, no boxes shown). Boxes of the
+  two passes are matched one-to-one at IoU >= 0.5 whatever their class; reported:
+  box F1, face-class F1, mean IoU of matched boxes, class agreement of matched boxes.
+  Same annotator twice, so this is intra-annotator agreement and is called that in the
+  paper. The first-pass ground truth is not changed after seeing the comparison.
   Extra suggestions: RetinaFace detections (score ≥ 0.5) not overlapping the
   annotated person. Every frame is then checked by hand. Known limitation: the
   rule and the suggestions come from the detectors being evaluated; manual

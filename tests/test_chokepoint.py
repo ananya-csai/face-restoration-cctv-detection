@@ -97,3 +97,24 @@ def test_merge_reviewed(tmp_path):
     assert final["U1_0001"].startswith("0 0.5") and final["U1_0002"].startswith("1 ")
     assert final["U1_0003"] == "" and rep["fix_now_empty"] == ["U1_0003"]
     assert rep["unit_without_export"] == ["U2_0001"] and rep["ok"] == 1
+
+
+def test_agreement_sample_is_stratified_and_fixed():
+    import pandas as pd
+    man = pd.DataFrame({"image": [f"U{u}_{k}_{i:03d}.jpg" for u in range(2) for k in ("p", "e") for i in range(50 if k == "p" else 10)],
+                        "unit": [f"U{u}" for u in range(2) for k in ("p", "e") for i in range(50 if k == "p" else 10)],
+                        "kind": [("person" if k == "p" else "empty") for u in range(2) for k in ("p", "e") for i in range(50 if k == "p" else 10)]})
+    s1, s2 = cp.agreement_sample(man), cp.agreement_sample(man)
+    assert s1 == s2 and len(s1) == 12  # 5 person + 1 empty per unit
+    assert sum(n.startswith("U0_e") for n in s1) == 1
+
+
+def test_box_agreement_counts():
+    w, h = 800, 600
+    a = cp.to_yolo(np.array([[100, 100, 200, 220], [400, 100, 440, 150]]), [0, 1], w, h)
+    b = cp.to_yolo(np.array([[105, 102, 203, 224], [600, 300, 650, 360]]), [0, 0], w, h)
+    d, s = cp.box_agreement({"f1": a, "f2": ""}, {"f1": b}, w, h)
+    assert s["frames"] == 2 and s["matched"] == 1 and s["boxes_first"] == 2 and s["boxes_second"] == 2
+    assert abs(s["box_f1"] - 0.5) < 1e-9 and s["class_agreement_matched"] == 1.0
+    assert abs(s["face_f1"] - 2 * 1 / (1 + 2)) < 1e-9
+    assert s["mean_iou_matched"] > 0.85

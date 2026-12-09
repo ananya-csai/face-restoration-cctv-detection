@@ -242,3 +242,65 @@ def merge_reviewed(manifest: pd.DataFrame, decisions: dict[str, str], draft_dir:
             rep["not_reviewed"].append(stem)
     rep["extra_in_export"] = sorted(set(fixed) - manifest_stems)
     return final, rep
+
+
+# ------------------------------------------------- second pass (agreement check)
+def agreement_sample(manifest: pd.DataFrame, frac: float = 0.10, seed: int = 2026) -> list[str]:
+    """About `frac` of the frames of every sequence (unit), drawn with a fixed seed.
+    Frames with and without a person are sampled in proportion."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for _, g in manifest.sort_values("image").groupby(["unit", "kind"], sort=True):
+        k = max(1, int(round(frac * len(g))))
+        out += list(rng.choice(g.image.to_numpy(), size=min(k, len(g)), replace=False))
+    return sorted(out)
+
+
+def _greedy_match(a: np.ndarray, b: np.ndarray, thr: float) -> list[tuple[int, int, float]]:
+    from .boxes import iou_matrix
+
+    if not len(a) or not len(b):
+        return []
+    m = iou_matrix(a, b)
+    pairs, used_a, used_b = [], set(), set()
+    for i, j in sorted(np.argwhere(m >= thr).tolist(), key=lambda ij: -m[ij[0], ij[1]]):
+        if i in used_a or j in used_b:
+            continue
+        used_a.add(i); used_b.add(j)
+        pairs.append((i, j, float(m[i, j])))
+    return pairs
+
+
+def box_agreement(first: dict[str, str], second: dict[str, str], w: int = 800, h: int = 600,
+                  thr: float = 0.5) -> tuple[pd.DataFrame, dict]:
+    """Compare two annotation passes of the same frames (YOLO text per image stem;
+    a missing stem means 'no boxes').
+
+    Boxes are matched one-to-one by IoU >= thr, whatever their class. Returns per-frame
+    rows and a summary: box F1 (2 x matched / (n1 + n2)), mean IoU of matched boxes,
+    class agreement of matched boxes, and F1 for the `face` class alone."""
+    rows = []
+    for stem in sorted(set(first) | set(second)):
+        b1, c1 = from_yolo(first.get(stem, ""), w, h)
+        b2, c2 = from_yolo(second.get(stem, ""), w, h)
+        pairs = _greedy_match(b1, b2, thr)
+        f1_, f2_ = b1[c1 == 0], b2[c2 == 0]
+        face_pairs = _greedy_match(f1_, f2_, thr)
+        rows.append({"image_id": stem, "n_first": len(b1), "n_second": len(b2), "matched": len(pairs),
+                     "same_class": sum(int(c1[i] == c2[j]) for i, j, _ in pairs),
+                     "iou_sum": sum(v for *_, v in pairs),
+                     "faces_first": len(f1_), "faces_second": len(f2_), "faces_matched": len(face_pairs)})
+    d = pd.DataFrame(rows)
+    n1, n2, m = d.n_first.sum(), d.n_second.sum(), d.matched.sum()
+    fm = d.faces_matched.sum()
+    summ = {
+        "frames": int(len(d)),
+        "boxes_first": int(n1), "boxes_second": int(n2), "matched": int(m),
+        "box_f1": float(2 * m / (n1 + n2)) if n1 + n2 else 1.0,
+        "mean_iou_matched": float(d.iou_sum.sum() / m) if m else float("nan"),
+        "class_agreement_matched": float(d.same_class.sum() / m) if m else float("nan"),
+        "face_f1": float(2 * fm / (d.faces_first.sum() + d.faces_second.sum()))
+        if d.faces_first.sum() + d.faces_second.sum() else 1.0,
+        "frames_identical_count": int(((d.n_first == d.n_second) & (d.matched == d.n_first)).sum()),
+    }
+    return d, summ
