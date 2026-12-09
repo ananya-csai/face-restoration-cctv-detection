@@ -61,7 +61,16 @@ Because the box rule and the suggestions come from the two detectors under study
 the drafts could favour them. The manual check of every frame and the added faces
 limit this effect, and it applies equally to all pipelines, which are compared with
 each other rather than with the detectors' published accuracy.
-\pending{Agreement of a second annotation pass on 10\% of the frames.}
+To measure how consistent these boxes are, the first author labelled 62 frames (10\%
+of every sequence, frames with and without a person, fixed seed) a second time from
+scratch, without seeing the first labels. Matching boxes one-to-one at IoU $\geq 0.5$,
+53 of the 54 first-pass boxes and 56 second-pass boxes agree (box F1 0.96; 0.98 for the
+\emph{face} class alone), every matched pair has the same class, and 59 of the 62
+frames are identical in content. The exact box placement agrees less well: the mean
+IoU of matched boxes is 0.73. Since this is close to the 0.75 threshold of AP75, we
+report only AP50 on ChokePoint. This is the agreement of one annotator with himself,
+not between two annotators, and the ground truth was not changed after the
+comparison.
 
 \begin{figure}[t]
 \centering

@@ -113,6 +113,16 @@ ChokePoint details (v0.4, after inspecting the data on 8 Dec):
   box F1, face-class F1, mean IoU of matched boxes, class agreement of matched boxes.
   Same annotator twice, so this is intra-annotator agreement and is called that in the
   paper. The first-pass ground truth is not changed after seeing the comparison.
+- Agreement result (9 Dec, 62 frames): 54 boxes in pass 1, 56 in pass 2, 53 matched;
+  box F1 0.964, face F1 0.980, class agreement of matched boxes 1.00, mean IoU of
+  matched boxes 0.727; 59 of 62 frames identical in count and matching. Differences:
+  P1E_S1_C1_00000856 (one box each, no match at IoU 0.5), P2E_S1_C3.1_00002299 and
+  P2E_S1_C3.1_00002774 (one extra box in pass 2). Ground truth left unchanged.
+- Consequence (v0.6, 9 Dec, before any test run): the two passes agree well on
+  *which* faces exist but only moderately on exact box placement (mean IoU 0.73,
+  close to the 0.75 threshold). On ChokePoint, AP50 is the main metric; AP75 is not
+  reported for ChokePoint because it would mostly measure annotation noise. WIDER
+  FACE and DARK FACE keep AP50 and AP75.
   Extra suggestions: RetinaFace detections (score ≥ 0.5) not overlapping the
   annotated person. Every frame is then checked by hand. Known limitation: the
   rule and the suggestions come from the detectors being evaluated; manual
@@ -220,6 +230,7 @@ for H7. An extension that is not finished is left out of the paper.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-09 | v0.6: ChokePoint agreement result; AP75 not reported on ChokePoint | Two annotation passes agree on faces (F1 0.98) but mean box IoU is 0.73 |
 | 2026-12-09 | v0.5: practical-significance margin (±1 AP point) and Holm–Bonferroni correction per hypothesis family | Many conditions × arms × detectors; needed for a credible journal-level analysis. Decided before any test run |
 | 2026-12-09 | ChokePoint ground truth final_v1 (623 frames; 415 test faces) | Annotation pass 1 + makesense fixes merged |
 | 2026-12-09 | GFPGAN fixed noise maps; pipeline module; pilot notebook (48 val images) | Reproducibility and compute planning before the v1.0 freeze |
