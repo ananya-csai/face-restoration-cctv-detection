@@ -1187,9 +1187,14 @@ else:
     print('skipped: YOLO5Face did not pass Part C')
 '''),
     code(r'''
-# C2 (added 11 Dec): re-score the 640-px YOLO5Face run with the repo's own output rounding
-# (clip, integer box corners, 3-decimal scores). Rule fixed before running: adopt YOLO5Face
-# only if all three settings are within 0.5 AP points of the published numbers.
+# C2 + C3 (added 11 Dec, rules written before running; DECISIONS 10.2)
+# C2 (information only): our 640-px detections re-scored with the repo's rounding.
+# C3 (decides): run the repo's OWN test script (same weights, 640 px) and score its output with the
+#     same official evaluation. Same model, so any difference comes from our pre/post-processing.
+#     YOLO5Face is adopted if our wrapper is within 0.1 AP points of the repo script in all settings.
+#     Note: the repo script loads the checkpoint with weights_only=False; the file was checked by
+#     SHA-256 and a static scan of its pickle found only model, torch and numpy classes.
+import subprocess, glob
 FULL = dirs['outputs'] / 'wider_val_full'
 Y640 = {x['image_id']: x for x in runlog.read(FULL / 'yolo5face_m_640.jsonl')}
 R = {}
@@ -1199,16 +1204,48 @@ for k, x in Y640.items():
     d[:, [0, 2]] = d[:, [0, 2]].clip(0, w); d[:, [1, 3]] = d[:, [1, 3]].clip(0, h)
     d[:, :4] = np.round(d[:, :4]); d[:, 4] = np.minimum(np.round(d[:, 4], 3), 1.0)
     R[k] = d
-ap = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in R.items()}, gt_off)
-c2 = pd.DataFrame([{'setting': s_, 'AP rounded (%)': 100 * ap[s_], 'published (%)': detectors.YOLO5FACE_PUBLISHED_640[i]}
+ap_round = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in R.items()}, gt_off)
+ap_ours = wider_official.evaluate_official({k: wider_official.to_official_format(np.asarray(x['dets'], float).reshape(-1, 5))
+                                            for k, x in Y640.items()}, gt_off)
+
+TXT = Path('/content/y5f_repo_txt')
+if not TXT.exists() or len(list(TXT.glob('*/*.txt'))) < 3226:
+    Y = colab.get_yolo5face()
+    cmd = ['python', 'test_widerface.py', '--weights', str(Y['weights']), '--img-size', '640',
+           '--dataset_folder', str(W['images']) + '/', '--folder_pict', 'data/widerface/val/wider_val.txt',
+           '--save_folder', str(TXT) + '/', '--device', '0']
+    r = subprocess.run(cmd, cwd=str(Y['code']), capture_output=True, text=True)
+    print(r.stdout[-500:], r.stderr[-1500:])
+preds = {}
+for f in TXT.glob('*/*.txt'):
+    lines = f.read_text().strip().split('\n')
+    rows = [list(map(float, l.split())) for l in lines[2:] if l.strip()]
+    preds[f.stem] = np.array(rows, float).reshape(-1, 5)
+print(len(preds), 'images written by the repo script')
+ap_repo = wider_official.evaluate_official(preds, gt_off)
+c3 = pd.DataFrame([{'setting': s_, 'ours (%)': 100 * ap_ours[s_], 'ours, repo rounding (%)': 100 * ap_round[s_],
+                    'repo script (%)': 100 * ap_repo[s_], 'published (%)': detectors.YOLO5FACE_PUBLISHED_640[i]}
                    for i, s_ in enumerate(wider_official.SETTINGS)])
-c2['diff'] = c2['AP rounded (%)'] - c2['published (%)']
-c2.to_csv(OUT / 'yolo5face_rounded_check.csv', index=False)
-display(c2.round(2))
-worst = float(c2['diff'].abs().max())
-SUMMARY['C2_rounded_max_abs_diff'] = worst
-SUMMARY['C_passed'] = bool(worst <= 0.5)
-print(f'with the repo rounding: largest difference {worst:.2f} ->', 'PASSED: YOLO5Face adopted' if worst <= 0.5 else 'NOT REPRODUCED: YOLO5Face not used')
+c3['ours - repo'] = c3['ours (%)'] - c3['repo script (%)']
+c3.to_csv(OUT / 'yolo5face_repo_check.csv', index=False)
+display(c3.round(2))
+worst = float(c3['ours - repo'].abs().max())
+SUMMARY['C3_ours_vs_repo_max_abs_diff'] = worst
+SUMMARY['C_passed'] = bool(worst <= 0.1 and len(preds) == 3226)
+print(f'our wrapper vs the repo script: largest difference {worst:.2f} ->',
+      'PASSED: YOLO5Face adopted' if SUMMARY['C_passed'] else 'FAILED: YOLO5Face not used (send Claude this table)')
+if SUMMARY['C_passed']:
+    sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+    val_ids = sub[sub.split == 'val'].image_id.tolist(); g = [GT[i] for i in val_ids]
+    rows = []
+    for tag in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m'):
+        allD = runlog.dets_by_id(FULL / f'{tag}.jsonl'); D = {i: allD[i] for i in val_ids}
+        r50 = evaluate.evaluate(D, g, 0.5)
+        row = {'detector': tag, 'AP50': r50['all']['ap'], 'AP75': evaluate.evaluate(D, g, 0.75, bins=None)['all']['ap']}
+        row |= {f'AP50 {b}': r50[b]['ap'] for b in evaluate.SIZE_BINS}
+        row['median ms'] = float(np.median([x['ms'] for x in runlog.read(FULL / f'{tag}.jsonl')]))
+        rows.append(row)
+    cb = pd.DataFrame(rows); cb.to_csv(OUT / 'clean_val_three_detectors.csv', index=False); display(cb.round(3))
 '''),
     md("## D. Real data: DARK FACE subset, ChokePoint manifest, GPU memory with the 2048-px cap"),
     code(r'''
