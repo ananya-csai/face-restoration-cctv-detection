@@ -1131,50 +1131,60 @@ plt.title('bicubic + landmarks | aligned crop | GFPGAN output | pasted back', fo
 '''),
     md("## C. Third detector: YOLO5Face (YOLOv5m-Face)"),
     code(r'''
-Y = colab.get_yolo5face()
-print(Y)
+import traceback
 FULL = dirs['outputs'] / 'wider_val_full'
-for tag, size in (('yolo5face_m_640', 640), ('yolo5face_m', None)):
-    det = detectors.build_detector('yolo5face_m', dirs['weights'], use_gpu=True, input_size=size)
-    log = FULL / f'{tag}.jsonl'
-    done = runlog.done_ids(log)
-    for r in tqdm([r for r in recs if r['image_id'] not in done], desc=tag):
-        img = cv2.imread(str(W['images'] / r['file']))
-        d, k, ms = detectors.timed_detect(det, img, 0.02)
-        runlog.append(log, {'image_id': r['image_id'], 'hw': img.shape[:2], 'dets': d, 'kps': k, 'ms': ms})
-    del det; torch.cuda.empty_cache()
-rows = []
-for tag in ('yolo5face_m_640', 'yolo5face_m'):
-    D = runlog.dets_by_id(FULL / f'{tag}.jsonl')
-    ap = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in D.items()}, gt_off)
-    for i, s in enumerate(wider_official.SETTINGS):
-        rows.append({'run': tag, 'setting': s, 'AP (ours, %)': 100 * ap[s],
-                     'published 640 (%)': detectors.YOLO5FACE_PUBLISHED_640[i]})
-yc = pd.DataFrame(rows); yc['diff'] = yc['AP (ours, %)'] - yc['published 640 (%)']
-yc.to_csv(OUT / 'yolo5face_official_check.csv', index=False)
-display(yc.round(2))
-worst = float(yc[yc.run == 'yolo5face_m_640']['diff'].abs().max())
-SUMMARY['C_yolo5face_max_abs_diff'] = worst
-SUMMARY['C_passed'] = bool(worst <= 0.5)
-print(f'YOLO5Face at 640 px vs published: largest difference {worst:.2f} points ->',
-      'PASSED' if worst <= 0.5 else 'NOT REPRODUCED (send Claude this table)')
+try:
+    Y = colab.get_yolo5face()
+    print(Y)
+    FULL = dirs['outputs'] / 'wider_val_full'
+    for tag, size in (('yolo5face_m_640', 640), ('yolo5face_m', None)):
+        det = detectors.build_detector('yolo5face_m', dirs['weights'], use_gpu=True, input_size=size)
+        log = FULL / f'{tag}.jsonl'
+        done = runlog.done_ids(log)
+        for r in tqdm([r for r in recs if r['image_id'] not in done], desc=tag):
+            img = cv2.imread(str(W['images'] / r['file']))
+            d, k, ms = detectors.timed_detect(det, img, 0.02)
+            runlog.append(log, {'image_id': r['image_id'], 'hw': img.shape[:2], 'dets': d, 'kps': k, 'ms': ms})
+        del det; torch.cuda.empty_cache()
+    rows = []
+    for tag in ('yolo5face_m_640', 'yolo5face_m'):
+        D = runlog.dets_by_id(FULL / f'{tag}.jsonl')
+        ap = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in D.items()}, gt_off)
+        for i, s in enumerate(wider_official.SETTINGS):
+            rows.append({'run': tag, 'setting': s, 'AP (ours, %)': 100 * ap[s],
+                         'published 640 (%)': detectors.YOLO5FACE_PUBLISHED_640[i]})
+    yc = pd.DataFrame(rows); yc['diff'] = yc['AP (ours, %)'] - yc['published 640 (%)']
+    yc.to_csv(OUT / 'yolo5face_official_check.csv', index=False)
+    display(yc.round(2))
+    worst = float(yc[yc.run == 'yolo5face_m_640']['diff'].abs().max())
+    SUMMARY['C_yolo5face_max_abs_diff'] = worst
+    SUMMARY['C_passed'] = bool(worst <= 0.5)
+    print(f'YOLO5Face at 640 px vs published: largest difference {worst:.2f} points ->',
+          'PASSED' if worst <= 0.5 else 'NOT REPRODUCED (send Claude this table)')
+except Exception:
+    traceback.print_exc()
+    SUMMARY['C_passed'] = False
+    print('Part C failed - send Claude the error above. Part D runs anyway.')
 '''),
     code(r'''
-# YOLO5Face on our protocol: the 200 validation images of the subset, clean (own resolution)
-sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
-val_ids = sub[sub.split == 'val'].image_id.tolist()
-g = [GT[i] for i in val_ids]
-rows = []
-for tag in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m'):
-    allD = runlog.dets_by_id(FULL / f'{tag}.jsonl')
-    D = {i: allD[i] for i in val_ids}
-    r50 = evaluate.evaluate(D, g, 0.5)
-    row = {'detector': tag, 'AP50': r50['all']['ap'], 'AP75': evaluate.evaluate(D, g, 0.75, bins=None)['all']['ap']}
-    row |= {f'AP50 {b}': r50[b]['ap'] for b in evaluate.SIZE_BINS}
-    row['median ms'] = float(np.median([x['ms'] for x in runlog.read(FULL / f'{tag}.jsonl')]))
-    rows.append(row)
-cb = pd.DataFrame(rows); cb.to_csv(OUT / 'clean_val_three_detectors.csv', index=False)
-display(cb.round(3))
+if SUMMARY.get('C_passed'):
+    # YOLO5Face on our protocol: the 200 validation images of the subset, clean (own resolution)
+    sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+    val_ids = sub[sub.split == 'val'].image_id.tolist()
+    g = [GT[i] for i in val_ids]
+    rows = []
+    for tag in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m'):
+        allD = runlog.dets_by_id(FULL / f'{tag}.jsonl')
+        D = {i: allD[i] for i in val_ids}
+        r50 = evaluate.evaluate(D, g, 0.5)
+        row = {'detector': tag, 'AP50': r50['all']['ap'], 'AP75': evaluate.evaluate(D, g, 0.75, bins=None)['all']['ap']}
+        row |= {f'AP50 {b}': r50[b]['ap'] for b in evaluate.SIZE_BINS}
+        row['median ms'] = float(np.median([x['ms'] for x in runlog.read(FULL / f'{tag}.jsonl')]))
+        rows.append(row)
+    cb = pd.DataFrame(rows); cb.to_csv(OUT / 'clean_val_three_detectors.csv', index=False)
+    display(cb.round(3))
+else:
+    print('skipped: YOLO5Face did not pass Part C')
 '''),
     md("## D. Real data: DARK FACE subset, ChokePoint manifest, GPU memory with the 2048-px cap"),
     code(r'''

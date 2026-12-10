@@ -138,6 +138,16 @@ def yolo5face_pad(h: int, w: int, stride: int = 64):
     return top, bottom, left, right
 
 
+def numpy_dtype_classes() -> list:
+    """numpy's dtype classes (numpy >= 1.25: numpy.dtypes.Float64DType, ...). Pickled
+    numpy dtypes refer to them; they are plain type descriptors, safe to allow."""
+    try:
+        import numpy.dtypes as nd
+    except ImportError:
+        return []
+    return [getattr(nd, n) for n in dir(nd) if n.endswith("DType") and isinstance(getattr(nd, n), type)]
+
+
 class YOLO5Face:
     name = "yolo5face_m"
     max_side = MAX_SIDE
@@ -166,8 +176,10 @@ class YOLO5Face:
             from numpy._core import multiarray as _ma
         except ImportError:  # numpy < 2
             from numpy.core import multiarray as _ma
+        # the checkpoint was pickled with numpy 1.x names; allow both spellings
         allowed += [(_ma._reconstruct, "numpy.core.multiarray._reconstruct"),
-                    (_ma.scalar, "numpy.core.multiarray.scalar")]
+                    (_ma.scalar, "numpy.core.multiarray.scalar"), _ma._reconstruct, _ma.scalar]
+        allowed += numpy_dtype_classes()
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         with torch.serialization.safe_globals(allowed):
             ck = torch.load(str(weights_path), map_location="cpu", weights_only=True)

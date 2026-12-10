@@ -272,3 +272,20 @@ def test_yolo5face_padding_and_box_mapping():
     top, _, left, _ = detectors.yolo5face_pad(512, 640)
     np.testing.assert_allclose(dets[0, :4], [(100 - left) / g, (50 - top) / g, (140 - left) / g, (100 - top) / g],
                                atol=1e-4)
+
+
+def test_numpy_dtype_classes_allow_weights_only_load(tmp_path):
+    """The YOLO5Face checkpoint pickles numpy dtypes; the weights-only loader must accept them."""
+    import torch
+    from frcd import detectors
+    try:
+        from numpy._core import multiarray as ma
+    except ImportError:
+        from numpy.core import multiarray as ma
+    f = tmp_path / "x.pt"
+    torch.save({"dt": np.dtype("float64"), "v": np.float64(1.5), "arr": np.arange(3.0)}, f)
+    allowed = [np.ndarray, np.dtype, (ma._reconstruct, "numpy.core.multiarray._reconstruct"),
+               (ma.scalar, "numpy.core.multiarray.scalar"), ma._reconstruct, ma.scalar] + detectors.numpy_dtype_classes()
+    with torch.serialization.safe_globals(allowed):
+        ck = torch.load(f, weights_only=True)
+    assert ck["dt"] == np.dtype("float64") and float(ck["v"]) == 1.5
