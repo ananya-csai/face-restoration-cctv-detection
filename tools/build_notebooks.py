@@ -1186,6 +1186,30 @@ if SUMMARY.get('C_passed'):
 else:
     print('skipped: YOLO5Face did not pass Part C')
 '''),
+    code(r'''
+# C2 (added 11 Dec): re-score the 640-px YOLO5Face run with the repo's own output rounding
+# (clip, integer box corners, 3-decimal scores). Rule fixed before running: adopt YOLO5Face
+# only if all three settings are within 0.5 AP points of the published numbers.
+FULL = dirs['outputs'] / 'wider_val_full'
+Y640 = {x['image_id']: x for x in runlog.read(FULL / 'yolo5face_m_640.jsonl')}
+R = {}
+for k, x in Y640.items():
+    d = np.asarray(x['dets'], float).reshape(-1, 5).copy()
+    h, w = x['hw']
+    d[:, [0, 2]] = d[:, [0, 2]].clip(0, w); d[:, [1, 3]] = d[:, [1, 3]].clip(0, h)
+    d[:, :4] = np.round(d[:, :4]); d[:, 4] = np.minimum(np.round(d[:, 4], 3), 1.0)
+    R[k] = d
+ap = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in R.items()}, gt_off)
+c2 = pd.DataFrame([{'setting': s_, 'AP rounded (%)': 100 * ap[s_], 'published (%)': detectors.YOLO5FACE_PUBLISHED_640[i]}
+                   for i, s_ in enumerate(wider_official.SETTINGS)])
+c2['diff'] = c2['AP rounded (%)'] - c2['published (%)']
+c2.to_csv(OUT / 'yolo5face_rounded_check.csv', index=False)
+display(c2.round(2))
+worst = float(c2['diff'].abs().max())
+SUMMARY['C2_rounded_max_abs_diff'] = worst
+SUMMARY['C_passed'] = bool(worst <= 0.5)
+print(f'with the repo rounding: largest difference {worst:.2f} ->', 'PASSED: YOLO5Face adopted' if worst <= 0.5 else 'NOT REPRODUCED: YOLO5Face not used')
+'''),
     md("## D. Real data: DARK FACE subset, ChokePoint manifest, GPU memory with the 2048-px cap"),
     code(r'''
 DF = colab.darkface_local()
