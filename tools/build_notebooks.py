@@ -1058,13 +1058,13 @@ REST = {'identity': restore.IdentityRestorer(),
 SUMMARY = {}
 print(len(pick), 'pilot validation images')
 '''),
-    md("## A. Sanity gate (identity control; real faces vs background)"),
+    md("## A. Sanity gate (identity control; real faces vs background) — v2, after the paste fix of 10 Dec"),
     code(r'''
 CONDS = ['s2_none', 's4_blur']
 for det_name, det in DET.items():
     for rname in ('identity', 'gfpgan', 'codeformer'):
         for cond in CONDS:
-            log = OUT / 'gate' / f'{det_name}_{rname}_{cond}.jsonl'
+            log = OUT / 'gate_v2' / f'{det_name}_{rname}_{cond}.jsonl'
             done = runlog.done_ids(log)
             for r in tqdm([r for r in pick.itertuples() if r.image_id not in done], desc=f'{det_name} {rname} {cond}'):
                 img = cv2.imread(str(W['images'] / r.file))
@@ -1078,7 +1078,7 @@ rows = []
 for det_name in DET:
     for rname in ('identity', 'gfpgan', 'codeformer'):
         for cond in CONDS:
-            R = runlog.read(OUT / 'gate' / f'{det_name}_{rname}_{cond}.jsonl')
+            R = runlog.read(OUT / 'gate_v2' / f'{det_name}_{rname}_{cond}.jsonl')
             s = int(cond[1])
             row = {'detector': det_name, 'restorer': rname, 'cond': cond,
                    'cands/img': np.mean([x['n']['all'] for x in R]),
@@ -1088,7 +1088,7 @@ for det_name in DET:
                 D = {x['image_id']: np.asarray(x[k], float).reshape(-1, 5) for x in R}
                 row[k] = evaluate.evaluate(D, gts, 0.5, size_scale=s, bins=None)['all']['ap']
             rows.append(row)
-gate = pd.DataFrame(rows); gate.to_csv(OUT / 'gate_A.csv', index=False)
+gate = pd.DataFrame(rows); gate.to_csv(OUT / 'gate_A_v2.csv', index=False)
 display(gate.round(3))
 idt = gate[gate.restorer == 'identity']
 worst = float((idt.P3_all - idt.P1).abs().max())

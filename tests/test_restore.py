@@ -75,3 +75,24 @@ def test_paste_faces_roi_equals_full_image_version():
     # identical up to OpenCV's fixed-point rounding in warpAffine (1 grey level, ~1% of pixels)
     assert d.max() <= 1 and (d > 0).mean() < 0.03
     assert (t1 - t0) < (t2 - t1)
+
+
+def test_identity_round_trip_small_faces_has_no_dark_halo():
+    """Align -> unchanged crop -> paste must nearly reproduce the image, also for tiny faces."""
+    import numpy as np
+    import cv2
+    from frcd import restore as R
+    rng = np.random.default_rng(0)
+    img = np.zeros((300, 400, 3), np.float32)
+    for s in (2, 4, 8, 16):
+        n = rng.random((300 // s + 1, 400 // s + 1, 3)).astype(np.float32)
+        img += cv2.resize(n, (400, 300), interpolation=cv2.INTER_CUBIC)[:300, :400]
+    img = (255 * (img - img.min()) / (img.max() - img.min())).astype(np.uint8)
+    tm = R.FFHQ_TEMPLATE_512
+    for face_px in (8, 16, 32, 64):
+        sc = face_px / (tm[:, 0].max() - tm[:, 0].min()) * 0.5
+        crops, mats = R.align_faces(img, ((tm - 256) * sc + [200, 150])[None])
+        out = R.paste_faces(img, crops, mats)
+        d = np.abs(out.astype(int) - img.astype(int)).astype(float)
+        changed = d.sum(2) > 0
+        assert d[changed].mean() < 3.0, (face_px, d[changed].mean())

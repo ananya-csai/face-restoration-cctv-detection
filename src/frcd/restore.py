@@ -231,7 +231,9 @@ def paste_faces(img: np.ndarray, faces: list[np.ndarray], mats: list[np.ndarray]
         sh = inv.copy()
         sh[:, 2] -= (x0, y0)
         rw, rh = x1 - x0, y1 - y0
-        restored = cv2.warpAffine(face, sh, (rw, rh))
+        # replicated borders: the soft blend must never mix in the black area outside the
+        # crop (that created a dark halo around very small faces; identity control, 10 Dec)
+        restored = cv2.warpAffine(face, sh, (rw, rh), borderMode=cv2.BORDER_REPLICATE)
         mask = cv2.warpAffine(np.ones(face.shape[:2], np.float32), sh, (rw, rh))
         mask = cv2.erode(mask, np.ones((2, 2), np.uint8))
         area = float(mask.sum())
@@ -251,7 +253,7 @@ def _paste_faces_full(img: np.ndarray, faces: list[np.ndarray], mats: list[np.nd
     out = img.astype(np.float32)
     for face, M in zip(faces, mats):
         inv = cv2.invertAffineTransform(M)
-        restored = cv2.warpAffine(face, inv, (w, h))
+        restored = cv2.warpAffine(face, inv, (w, h), borderMode=cv2.BORDER_REPLICATE)
         mask = cv2.warpAffine(np.ones(face.shape[:2], np.float32), inv, (w, h))
         mask = cv2.erode(mask, np.ones((2, 2), np.uint8))
         area = float(mask.sum())
