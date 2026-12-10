@@ -277,6 +277,19 @@ second machine running other shards), not with a smaller study.
 | Sanity gate before the main runs | Pilot: P3-GFPGAN far below bicubic even on s2_none (SCRFD 0.606 vs 0.888). Before spending GPU hours we rule out a bug: (1) on validation, P3 restricted to candidates that match a ground-truth face vs only background candidates, which splits the drop into damaged real faces and invented faces; (2) visual check of aligned, restored and pasted faces on ChokePoint frames; (3) P3 with an identity "restorer" (aligned crop returned unchanged, then pasted back) must give AP50 within 1 point of P1; the warp there and back interpolates twice, so this measures what the align-and-paste step alone costs. Main runs start only if (3) passes and (1)-(2) show no misalignment | notebook 11 |
 | Compute plan | GPU hours from pilot timing; WIDER test split into shards over machines (`tools/run_study.py`, `frcd.study`) | Pilot (union, fp32, T4): 15.5 s per image per condition, 44.6 h for WIDER 800 x 14. With own mode and the full low-light arm: about 55-60 T4-hours for WIDER, plus about 15 h for the CodeFormer w sweep, about 7 h for DARK FACE and ChokePoint; a third detector adds about 40%. Run as shards on Colab Pro and the lab GPU | fixed |
 
+### 10.3 Planned extensions (agreed 10 Dec 2026; only if H1-H7 are on schedule, decision ~20-21 Dec)
+
+Priority order. Each design is committed here before it touches test images.
+1. **E2 degradation-aware detector fine-tuning**: fine-tune RetinaFace and/or SCRFD on
+   WIDER FACE **train** images (never our val/test) with `frcd.degrade`; compare with the
+   restoration pipelines. Baseline for "why not train the detector instead?".
+2. **E1 invented-face check**: keep a detection on the restored image only if the
+   unrestored (bicubic) image supports it (score floor and/or landmark consistency). No
+   training.
+3. **E3 small learned restore-or-not network** on the face crop, compared with the
+   logistic H7 rule; only if H7 shows a real benefit.
+Not planned: a new large restoration or detection architecture.
+
 ## 11. Change log
 
 | Date | Change | Reason |
