@@ -9,7 +9,9 @@ continue later. Shard logs of one condition are merged with `read_condition`.
 from __future__ import annotations
 
 import json
+import re
 import time
+import traceback
 from pathlib import Path
 
 import cv2
@@ -40,17 +42,27 @@ def record(o: dict, image_id: str) -> dict:
 def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Path, tag: str,
               conds: list[str], detectors: dict, models: dict, arms: tuple, shard: int = 0,
               num_shards: int = 1, cand_mode: str = "own", fp16: bool = False, sync=None,
-              progress=None, time_budget_s: float | None = None, gt: dict | None = None) -> dict:
+              progress=None, time_budget_s: float | None = None, gt: dict | None = None,
+              meta: dict | None = None, max_consecutive_errors: int = 5) -> dict:
     """Run every condition on this shard's images. Returns counts per condition.
-    Stops cleanly (after a finished image) when `time_budget_s` is used up."""
+    Stops cleanly (after a finished image) when `time_budget_s` is used up.
+
+    An image that fails (for example a CUDA out-of-memory on one unusual image) is written
+    to `<tag>/errors.jsonl` and skipped, so one bad image cannot end an overnight run; it is
+    not marked as done, so the next run tries it again, and the analysis reports any image
+    that is still missing. `max_consecutive_errors` failures in a row stop the run, because
+    that means a real bug and not one bad image."""
     t_start = time.time()
     files = dict(zip(manifest.image_id.astype(str), manifest.file))
     mine = shard_ids(list(files), shard, num_shards)
     info = Path(out_dir) / tag / "run_info.jsonl"
+    errlog = Path(out_dir) / tag / "errors.jsonl"
     runlog.append(info, {"image_id": f"start-{time.time():.0f}", "shard": shard, "num_shards": num_shards,
                          "arms": list(arms), "conds": conds, "cand_mode": cand_mode, "fp16": fp16,
+                         "meta": json.loads(json.dumps(meta or {}, default=str)),
                          "env": runlog.environment()})
-    counts = {}
+    counts = {"errors": 0}
+    streak = 0
     for cond in conds:
         log = shard_log(out_dir, tag, cond, shard, num_shards)
         done = runlog.done_ids(log)
@@ -63,16 +75,66 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
                 counts[cond] = n
                 counts["stopped_early"] = True
                 return counts
-            img = cv2.imread(str(Path(images_root) / files[image_id]))
-            if img is None:
-                raise FileNotFoundError(Path(images_root) / files[image_id])
-            o = run_image(img, cond, image_id, detectors, models, arms=tuple(arms) + extra,
-                          cand_mode=cand_mode, sync=sync, fp16=fp16,
-                          gt=gt.get(image_id) if gt is not None else None)
+            try:
+                img = cv2.imread(str(Path(images_root) / files[image_id]))
+                if img is None:
+                    raise FileNotFoundError(Path(images_root) / files[image_id])
+                o = run_image(img, cond, image_id, detectors, models, arms=tuple(arms) + extra,
+                              cand_mode=cand_mode, sync=sync, fp16=fp16,
+                              gt=gt.get(image_id) if gt is not None else None)
+            except Exception as e:  # noqa: BLE001 - logged, retried on the next run
+                streak += 1
+                counts["errors"] += 1
+                runlog.append(errlog, {"image_id": image_id, "cond": cond, "shard": shard,
+                                       "error": repr(e), "trace": traceback.format_exc(),
+                                       "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+                _free_gpu()
+                if streak >= max_consecutive_errors:
+                    raise RuntimeError(f"{streak} images failed in a row; last error: {e!r}. "
+                                       f"Details in {errlog}") from e
+                continue
+            streak = 0
             runlog.append(log, record(o, image_id))
             n += 1
         counts[cond] = n
     return counts
+
+
+def _free_gpu() -> None:
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except ImportError:
+        pass
+
+
+_ID = re.compile(r'^\{"image_id": "([^"]+)"')
+
+
+def fast_ids(path: str | Path) -> set:
+    """Image ids of complete lines, read from the start of each line only (display use:
+    much faster than parsing every detection on Drive). A line counts only if it is
+    closed (ends with '}' and a newline), so a half-written line is not counted."""
+    path = Path(path)
+    if not path.exists():
+        return set()
+    ids = set()
+    with open(path, "rb") as f:
+        for line in f:
+            if not line.rstrip(b"\r\n").endswith(b"}") or not line.endswith(b"\n"):
+                continue
+            m = _ID.match(line[:300].decode("utf-8", "replace"))
+            if m:
+                ids.add(m.group(1))
+    return ids
+
+
+def count_done(out_dir: str | Path, tag: str, cond: str) -> int:
+    ids = set()
+    for p in sorted((Path(out_dir) / tag / cond).glob("shard*.jsonl")):
+        ids |= fast_ids(p)
+    return len(ids)
 
 
 def read_condition(out_dir: str | Path, tag: str, cond: str) -> dict[str, dict]:
@@ -85,7 +147,7 @@ def read_condition(out_dir: str | Path, tag: str, cond: str) -> dict[str, dict]:
 
 
 def progress_table(out_dir: str | Path, tag: str, conds: list[str], n_images: int) -> pd.DataFrame:
-    rows = [{"cond": c, "done": len(read_condition(out_dir, tag, c)), "of": n_images} for c in conds]
+    rows = [{"cond": c, "done": count_done(out_dir, tag, c), "of": n_images} for c in conds]
     d = pd.DataFrame(rows)
     d["percent"] = (100 * d.done / max(n_images, 1)).round(1)
     return d

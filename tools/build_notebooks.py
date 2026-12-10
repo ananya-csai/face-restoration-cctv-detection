@@ -1345,29 +1345,35 @@ two low-light conditions the same set again after Zero-DCE (LL_*).
 
 **How to run**
 1. Runtime type **L4** (T4 also works, about half the speed).
-2. Set `SPLIT` in the settings cell: first `'val'` (200 images), later `'test'` (600 images).
-3. `HOURS` = how long this session may run; the run stops cleanly after the current image.
-4. Run all. Every finished image is saved to Drive at once; running again continues where it stopped.
-5. Two sessions at the same time: set `NUM_SHARDS = 2` and `SHARD = 0` in one and `SHARD = 1` in the other.
+2. Settings cell: first `SPLIT = 'val'` (200 images), later `'test'` (600 images).
+3. `HOURS` = the most this session may run; it stops cleanly after the current image.
+4. **Run all.** Every finished image is saved to Drive at once; running again continues where it stopped.
+5. When the run ends (finished, time limit or error) the last cell saves the progress table and,
+   with `AUTO_DISCONNECT = True`, disconnects the runtime so no units are wasted. Outputs stay visible.
+6. Two sessions at the same time: `NUM_SHARDS = 2`, `SHARD = 0` in one and `SHARD = 1` in the other.
 
 No accuracy is computed here. Test results are scored only in the analysis notebook, after
 the H7 rule is fitted on validation and committed (DECISIONS 10.1).
-Send Claude: the speed line printed after the first image, and the progress table at the end.
+Send Claude: the speed-check line and the final summary (progress table).
 """),
     BOOT, INSTALL,
     code(r'''
 # Settings
-SPLIT = 'val'        # 'val' first, then 'test'
+SPLIT = 'val'            # 'val' first, then 'test'
 SHARD, NUM_SHARDS = 0, 1
-HOURS = 10           # stop cleanly after this many hours
+HOURS = 20               # most this session may run (Colab allows up to 24 h)
+AUTO_DISCONNECT = True   # disconnect the runtime when the run ends, to save units
 '''),
     code(r'''
+# Load data, detectors and restorers (about 5 minutes)
 !pip install -q thop seaborn
-import time, numpy as np, pandas as pd, torch
+import json, subprocess, time, traceback, cv2, numpy as np, pandas as pd, torch
 from tqdm.auto import tqdm
 from frcd import colab, datasets, degrade, detectors, restore, runlog, study, wider_official
+from frcd.pipeline import run_image
 
-assert torch.cuda.is_available(), 'needs a GPU runtime'
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+assert SPLIT in ('val', 'test') and 0 <= SHARD < NUM_SHARDS
 print(torch.cuda.get_device_name(0))
 dirs = colab.drive_dirs()
 W = colab.wider_local()
@@ -1378,6 +1384,9 @@ GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
 FILES = {r['image_id']: r['file'] for r in recs}
 sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
 ids = sub[sub.split == SPLIT].image_id.tolist()
+assert len(ids) == {'val': 200, 'test': 600}[SPLIT], len(ids)
+missing = [i for i in ids if not (W['images'] / FILES[i]).exists()]
+assert not missing, f'{len(missing)} images missing, e.g. {missing[:3]}'
 man = pd.DataFrame({'image_id': ids, 'file': [FILES[i] for i in ids]})
 print(SPLIT, len(man), 'images; shard', SHARD, 'of', NUM_SHARDS)
 
@@ -1391,30 +1400,54 @@ MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealES
 ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5')
 OUTD = dirs['outputs'] / 'study_v1'
 TAG = f'wider_{SPLIT}'
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'v1.0', 'split': SPLIT, 'realesrgan_fp16': MODELS['esr2'].half, 'face_restorers_fp16': False,
+        'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+print('ready:', len(DET), 'detectors,', len(MODELS), 'models; Real-ESRGAN fp16 =', META['realesrgan_fp16'])
 '''),
     code(r'''
-# Speed check on one image (not saved), then the real run
-img = __import__('cv2').imread(str(W['images'] / man.file.iloc[0]))
-t0 = time.time()
-from frcd.pipeline import run_image
-_ = run_image(img, 's4_blur', man.image_id.iloc[0], DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize,
-              gt=GT[man.image_id.iloc[0]])
-sec = time.time() - t0
-n_left = sum(len(study.shard_ids(ids, SHARD, NUM_SHARDS)) - len(study.read_condition(OUTD, TAG, c))
-             for c in degrade.CONDITIONS)
-print(f'speed check: {sec:.1f} s for one image-condition; about {n_left * sec / 3600:.1f} h left for this shard (rough)')
+# Speed check (about 2 minutes; nothing is saved)
+i0 = man.image_id.iloc[0]
+img = cv2.imread(str(W['images'] / man.file.iloc[0]))
+_ = run_image(img, 's2_none', i0, DET, MODELS, arms=ARMS, gt=GT[i0])      # warm-up, not timed
+torch.cuda.reset_peak_memory_stats()
+sec = {}
+for cond, arms in (('s4_blur', ARMS), ('s4_lowlight', ARMS + tuple('LL_' + a for a in ARMS))):
+    t0 = time.time()
+    _ = run_image(img, cond, i0, DET, MODELS, arms=arms, sync=torch.cuda.synchronize, gt=GT[i0])
+    sec[cond] = time.time() - t0
+per = (12 * sec['s4_blur'] + 2 * sec['s4_lowlight']) / 14
+mine = len(study.shard_ids(ids, SHARD, NUM_SHARDS))
+n_left = sum(max(mine - study.count_done(OUTD, TAG, c), 0) for c in degrade.CONDITIONS)
+print(f"speed check: {sec['s4_blur']:.1f} s (normal), {sec['s4_lowlight']:.1f} s (low light) per image; "
+      f"{n_left} image-conditions left -> about {n_left * per / 3600:.1f} h for this shard (rough); "
+      f"GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB")
 '''),
     code(r'''
-counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
-                         SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
-                         HOURS * 3600, gt=GT)
-print(counts)
-'''),
-    code(r'''
-# Progress (send Claude a screenshot)
+# The real run. When it ends it prints a summary, saves the progress table and disconnects.
+t_run = time.time()
+status, counts = 'finished', {}
+try:
+    counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
+                             SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
+                             HOURS * 3600, gt=GT, meta=META)
+    if counts.get('stopped_early'):
+        status = 'STOPPED at the time limit: run all again to continue'
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
 prog = study.progress_table(OUTD, TAG, degrade.CONDITIONS, len(man))
+prog.to_csv(OUTD / TAG / f'progress_shard{SHARD}of{NUM_SHARDS}.csv', index=False)
+print('=' * 70)
+print('STATUS:', status)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {counts.get("errors", 0)}')
 display(prog)
 print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
 '''),
 ]
 

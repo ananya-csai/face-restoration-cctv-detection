@@ -40,3 +40,61 @@ def test_candidate_blur_lower_for_blurred_crop():
     blurred = cv2.GaussianBlur(sharp, (0, 0), 3)
     box = np.array([[10, 10, 90, 90, 0.9]])
     assert P.candidate_blur(blurred, box)[0] < P.candidate_blur(sharp, box)[0]
+
+
+class _FailOn:
+    """Detector stub that fails on chosen image sizes (simulates one bad image)."""
+    def __init__(self, base, bad_width):
+        self.base, self.bad_width = base, bad_width
+
+    def detect(self, img, thr=0.02):
+        if img.shape[1] == self.bad_width:
+            raise RuntimeError("CUDA out of memory (simulated)")
+        return self.base.detect(img, thr)
+
+
+def _images(tmp_path, widths):
+    rng = np.random.default_rng(0)
+    for k, w in enumerate(widths):
+        cv2.imwrite(str(tmp_path / f"im{k}.png"), (rng.random((80, w, 3)) * 255).astype(np.uint8))
+    return pd.DataFrame({"image_id": [f"im{k}" for k in range(len(widths))],
+                         "file": [f"im{k}.png" for k in range(len(widths))]})
+
+
+def test_one_bad_image_is_logged_and_retried(tmp_path):
+    from frcd import runlog
+    man = _images(tmp_path, [120, 100, 120])          # im1 is the "bad" image (width 100 -> 50 at s2)
+    models = {"esr2": lambda lr: np.repeat(np.repeat(lr, 2, 0), 2, 1), "gfpgan": StubRestorer()}
+    dets = {"a": _FailOn(StubDet(0.9), 50)}
+    out = tmp_path / "out"
+    c = study.run_shard(man, tmp_path, out, "t", ["s2_blur"], dets, models, ("P0", "P1"), meta={"p": tmp_path})
+    assert c["s2_blur"] == 2 and c["errors"] == 1
+    errs = runlog.read(out / "t" / "errors.jsonl")
+    assert errs[0]["image_id"] == "im1" and "out of memory" in errs[0]["error"]
+    assert study.progress_table(out, "t", ["s2_blur"], 3).done.iloc[0] == 2
+    info = runlog.read(out / "t" / "run_info.jsonl")[0]
+    assert info["meta"]["p"] == str(tmp_path)
+    # next run: the bad image is tried again (here it now works)
+    dets = {"a": StubDet(0.9)}
+    c = study.run_shard(man, tmp_path, out, "t", ["s2_blur"], dets, models, ("P0", "P1"))
+    assert c["s2_blur"] == 1 and set(study.read_condition(out, "t", "s2_blur")) == {"im0", "im1", "im2"}
+
+
+def test_many_failures_in_a_row_stop_the_run(tmp_path):
+    import pytest
+    man = _images(tmp_path, [100] * 6)
+    dets = {"a": _FailOn(StubDet(0.9), 50)}
+    with pytest.raises(RuntimeError, match="in a row"):
+        study.run_shard(man, tmp_path, tmp_path / "out", "t", ["s2_blur"], dets, {}, ("P0",),
+                        max_consecutive_errors=5)
+
+
+def test_half_written_line_does_not_swallow_next_record(tmp_path):
+    from frcd import runlog
+    p = tmp_path / "log.jsonl"
+    runlog.append(p, {"image_id": "a", "x": 1})
+    with open(p, "a") as f:
+        f.write('{"image_id": "b", "x": [1, 2')       # disconnect in the middle of a write
+    runlog.append(p, {"image_id": "c", "x": 3})
+    assert runlog.done_ids(p) == {"a", "c"}
+    assert study.fast_ids(p) == {"a", "c"}

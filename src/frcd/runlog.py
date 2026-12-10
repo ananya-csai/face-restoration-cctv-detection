@@ -34,8 +34,14 @@ def done_ids(path: str | Path) -> set:
 def append(path: str | Path, record: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(record, default=_np) + "\n"
+    if path.exists() and path.stat().st_size > 0:
+        with open(path, "rb") as f:   # a disconnect can leave a half-written last line:
+            f.seek(-1, 2)              # start a new line so this record stays readable
+            if f.read(1) != b"\n":
+                line = "\n" + line
     with open(path, "a") as f:
-        f.write(json.dumps(record, default=_np) + "\n")
+        f.write(line)
 
 
 def read(path: str | Path) -> list[dict]:
