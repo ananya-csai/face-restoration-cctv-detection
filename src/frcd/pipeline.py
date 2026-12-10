@@ -71,6 +71,16 @@ def merge_candidates(cands: list[tuple[np.ndarray, np.ndarray]], thr: float,
     return d[sel], k[sel]
 
 
+def true_face_mask(cand_orig: np.ndarray, gt_boxes, gt_ignore, thr: float = 0.5) -> np.ndarray:
+    """Candidates (original pixels) whose IoU with a scored (non-ignored) face is >= thr."""
+    c = np.asarray(cand_orig, float).reshape(-1, 5)
+    g = np.asarray(gt_boxes, float).reshape(-1, 4)
+    ig = np.asarray(gt_ignore, bool).reshape(-1)
+    if not len(c) or not len(g) or ig.all():
+        return np.zeros(len(c), bool)
+    return B.iou_matrix(c[:, :4], g[~ig]).max(1) >= thr
+
+
 def candidate_blur(img: np.ndarray, boxes: np.ndarray, size: int = 64) -> list[float]:
     """H7 blur input: log(1 + variance of the Laplacian) of each grey candidate crop,
     resized to size x size (DECISIONS 10.1). Low values = blurry."""
@@ -91,8 +101,12 @@ def candidate_blur(img: np.ndarray, boxes: np.ndarray, size: int = 64) -> list[f
 def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
               arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
               cand_mode: str = "own", cand_thr: float = 0.05, max_cands: int = 100,
-              score_thr: float = 0.02, sync=None, fp16: bool = False) -> dict:
+              score_thr: float = 0.02, sync=None, fp16: bool = False, gt=None) -> dict:
     """Returns {"params", "ms": {...}, "cands": {...}, "dets": {(arm, detector): (N,5)}}.
+
+    Oracle arms "P3o_<restorer>" (v1.0) restore only the candidates that match a scored
+    ground-truth face (IoU >= 0.5); they need gt = (boxes (M,4), ignore (M,)) in original
+    pixels and give the upper bound for any per-face restore-or-not rule (H7).
 
     detectors: {name: detector with .detect(img, thr) -> (dets, kps)}
     models: {"esr2"/"esr4": RealESRGAN, "gfpgan"/"codeformer": FaceRestorer, "zerodce": ZeroDCE}
@@ -130,7 +144,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         """P0..P3 on `base` (the degraded image, or its Zero-DCE version); arm names get `pre`."""
         if "P0" in sub:
             detect_all(pre + "P0", base)
-        p3_arms = [a for a in sub if a.startswith("P3_")]
+        p3_arms = [a for a in sub if a.startswith("P3_") or a.startswith("P3o_")]
         if "P1" not in sub and not p3_arms and pre:
             p1_res = None
         else:
@@ -159,13 +173,22 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         for g, (cd, ck) in groups.items():
             out["cands"][pre + g] = cd   # P1-image pixels; kept for H7 features
             out.setdefault("cand_blur", {})[pre + g] = candidate_blur(p1, cd)
+        fxp, fyp = W / p1.shape[1], H / p1.shape[0]
         for arm in p3_arms:
             restorer_name = arm.split("_")[1]
             wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
             restorer = models[restorer_name]
+            oracle = arm.startswith("P3o_")
+            if oracle and gt is None:
+                raise ValueError(f"{arm} needs gt=(boxes, ignore)")
             for g, (cd, ck) in groups.items():
+                if oracle:
+                    keep = true_face_mask(_to_orig(cd, None, fxp, fyp)[0], gt[0], gt[1])
+                    ck = ck[keep]
+                    out.setdefault("oracle_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
                 t0 = _tick(sync)
-                p3 = restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
+                p3 = (restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
+                      if len(ck) else p1)
                 out["ms"][f"{pre}{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
                 targets = detectors if g == "union" else {g: detectors[g]}
                 fx, fy = W / p3.shape[1], H / p3.shape[0]

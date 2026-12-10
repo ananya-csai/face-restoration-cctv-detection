@@ -292,6 +292,34 @@ Priority order. Each design is committed here before it touches test images.
    logistic H7 rule; only if H7 shows a real benefit.
 Not planned: a new large restoration or detection architecture.
 
+## 10.4 PROTOCOL v1.0 — FROZEN (11 Dec 2026, before any test image is scored)
+
+Everything above, plus:
+- **Detectors (3):** RetinaFace-R50, SCRFD-10GF, YOLO5Face-m. Each at its own resolution;
+  long side capped at 1024 px (WIDER) and 2048 px (DARK FACE, ChokePoint). YOLO5Face
+  adopted on 11 Dec: our wrapper's outputs equal the repo script's within 0.09 AP points
+  once the repo's padding offset is applied (notebook 11, C4); we use exact integer padding,
+  which scores up to 0.32 points higher on WIDER Hard at 640 px (reported in the paper).
+- **Arms (WIDER, all 14 conditions):** P0, P1, P2 (Real-ESRGAN x2/x4, fp16 as officially),
+  P3 GFPGAN v1.4 and CodeFormer w 0.5 (fp32) on each detector's **own** candidates
+  (score >= 0.05, at most 100), and the **oracle** arms P3o (only candidates with IoU >= 0.5
+  to a scored face are restored; upper bound for H7, not a deployable method). On s2/s4
+  lowlight, the same arms after Zero-DCE (LL_*).
+- **Real data:** DARK FACE subset 600 images (148 val / 452 test; 1,218 / 3,901 faces; median
+  face height 11.25 px), condition real_lowlight_s2 with the LL arms; ChokePoint condition
+  real_s2 (AP50 only). Same arms as WIDER.
+- **Later notebooks (designs fixed here):** CodeFormer w 0.2 and 0.8 on the 7 s4 conditions of
+  WIDER test (H5); DifFace on <= 150 WIDER test images, one condition (s4_blur); H7 per §10.1
+  fitted on WIDER val logs, committed, then applied to test and real data unchanged.
+- **Sanity gate:** passed (identity within 0.0005 AP50 after the paste fix).
+- **Compute (measured):** L4 at about 2.73 units/hour; WIDER about 15-20 s per image-condition
+  with three detectors and oracle arms (re-measured by notebook 12's speed check). Expected
+  total about 190-220 units for the core study: Colab (200 units) plus one 100-unit top-up
+  or the lab GPU.
+- **Runs:** notebook 12 (WIDER val, then test; sharded, resumable, no test metrics computed),
+  notebook 13 (real data), 14 (w sweep, DifFace), 16 (analysis). Test metrics are computed
+  only in notebook 16, after the H7 rule is committed.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -303,6 +331,7 @@ Not planned: a new large restoration or detection architecture.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-11 | **Protocol v1.0 frozen** (§10.4): three detectors, oracle arms, real-data settings, compute plan | All checks of notebook 11 passed |
 | 2026-12-10 | Sanity gate run 1 failed (identity control, SCRFD); paste dark-halo bug fixed with replicated borders; gate run 2 required | Notebook 11 did its job before any main run |
 | 2026-12-09 | Notebook 11 (checks before the main runs): sanity gate with identity restorer and face/background split, visual check, YOLO5Face reproduction, DARK FACE subset (600: 150/450, same stratified rule as WIDER), ChokePoint run manifest, real-data memory with 2048-px cap | All pass rules written before running |
 | 2026-12-09 | Pilot decisions: own candidate mode, all 14 conditions kept, full low-light factorial, sanity gate before main runs (§10.2) | Pilot results on 48 val images |

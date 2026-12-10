@@ -17,7 +17,9 @@ image is known, WIDER FACE lets us control the damage exactly and compute image
 quality metrics against a clean reference.
 
 \textbf{DARK FACE} \cite{yang2020ug2}. Real night-time images with real sensor noise
-and face boxes. We use 600 of the 6,000 labelled images (150 validation, 450 test).
+and face boxes. We use 600 of the 6,000 labelled images, chosen with the same stratified
+rule as for WIDER FACE (148 validation, 452 test). Faces are very small: the median face
+is 11 pixels tall.
 No clean reference exists, so no reference-based quality metric is computed on this
 set.
 
@@ -118,8 +120,8 @@ Dataset & Split & Images & Faces & Ignore & No-face \\
 \midrule
 \multirow{2}{*}{WIDER FACE} & val & 200 & 1,241 & -- & -- \\
  & test & 600 & 3,919 & -- & -- \\
-\multirow{2}{*}{DARK FACE} & val & 150 & \pending{n} & -- & -- \\
- & test & 450 & \pending{n} & -- & -- \\
+\multirow{2}{*}{DARK FACE} & val & 148 & 1,218 & -- & -- \\
+ & test & 452 & 3,901 & -- & -- \\
 \multirow{2}{*}{ChokePoint} & val & 120 & 101 & 1 & 20 \\
  & test & 503 & 415 & 54 & 100 \\
 \botrule

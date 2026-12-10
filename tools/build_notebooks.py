@@ -1332,6 +1332,92 @@ print(json.dumps(SUMMARY, indent=1, default=str))
 '''),
 ]
 
+# --------------------------------------------------------------------------- 12
+NB["12_main_wider.ipynb"] = [
+    md("""
+# 12 — Main WIDER FACE runs (protocol v1.0)
+
+Runs every pipeline on the WIDER FACE subset under all 14 degradation conditions with the
+three frozen detectors (RetinaFace-R50, SCRFD-10GF, YOLO5Face-m):
+P0, P1, P2 (Real-ESRGAN), P3 GFPGAN and CodeFormer (w 0.5) on each detector's own candidates,
+the oracle versions P3o (only true-face candidates restored; upper bound for H7), and on the
+two low-light conditions the same set again after Zero-DCE (LL_*).
+
+**How to run**
+1. Runtime type **L4** (T4 also works, about half the speed).
+2. Set `SPLIT` in the settings cell: first `'val'` (200 images), later `'test'` (600 images).
+3. `HOURS` = how long this session may run; the run stops cleanly after the current image.
+4. Run all. Every finished image is saved to Drive at once; running again continues where it stopped.
+5. Two sessions at the same time: set `NUM_SHARDS = 2` and `SHARD = 0` in one and `SHARD = 1` in the other.
+
+No accuracy is computed here. Test results are scored only in the analysis notebook, after
+the H7 rule is fitted on validation and committed (DECISIONS 10.1).
+Send Claude: the speed line printed after the first image, and the progress table at the end.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+SPLIT = 'val'        # 'val' first, then 'test'
+SHARD, NUM_SHARDS = 0, 1
+HOURS = 10           # stop cleanly after this many hours
+'''),
+    code(r'''
+!pip install -q thop seaborn
+import time, numpy as np, pandas as pd, torch
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, restore, runlog, study, wider_official
+
+assert torch.cuda.is_available(), 'needs a GPU runtime'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+ids = sub[sub.split == SPLIT].image_id.tolist()
+man = pd.DataFrame({'image_id': ids, 'file': [FILES[i] for i in ids]})
+print(SPLIT, len(man), 'images; shard', SHARD, 'of', NUM_SHARDS)
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True)
+       for n in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')}
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights'])}
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5')
+OUTD = dirs['outputs'] / 'study_v1'
+TAG = f'wider_{SPLIT}'
+'''),
+    code(r'''
+# Speed check on one image (not saved), then the real run
+img = __import__('cv2').imread(str(W['images'] / man.file.iloc[0]))
+t0 = time.time()
+from frcd.pipeline import run_image
+_ = run_image(img, 's4_blur', man.image_id.iloc[0], DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize,
+              gt=GT[man.image_id.iloc[0]])
+sec = time.time() - t0
+n_left = sum(len(study.shard_ids(ids, SHARD, NUM_SHARDS)) - len(study.read_condition(OUTD, TAG, c))
+             for c in degrade.CONDITIONS)
+print(f'speed check: {sec:.1f} s for one image-condition; about {n_left * sec / 3600:.1f} h left for this shard (rough)')
+'''),
+    code(r'''
+counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
+                         SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
+                         HOURS * 3600, gt=GT)
+print(counts)
+'''),
+    code(r'''
+# Progress (send Claude a screenshot)
+prog = study.progress_table(OUTD, TAG, degrade.CONDITIONS, len(man))
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""

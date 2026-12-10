@@ -33,14 +33,14 @@ def shard_log(out_dir: str | Path, tag: str, cond: str, shard: int, num_shards: 
 def record(o: dict, image_id: str) -> dict:
     return {"image_id": image_id, "params": o["params"], "ms": o["ms"],
             "n_cands": {k: len(v) for k, v in o["cands"].items()},
-            "cands": o["cands"], "cand_blur": o.get("cand_blur", {}),
+            "cands": o["cands"], "cand_blur": o.get("cand_blur", {}), "oracle_n": o.get("oracle_n", {}),
             "dets": {f"{a}|{d}": v for (a, d), v in o["dets"].items()}}
 
 
 def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Path, tag: str,
               conds: list[str], detectors: dict, models: dict, arms: tuple, shard: int = 0,
               num_shards: int = 1, cand_mode: str = "own", fp16: bool = False, sync=None,
-              progress=None, time_budget_s: float | None = None) -> dict:
+              progress=None, time_budget_s: float | None = None, gt: dict | None = None) -> dict:
     """Run every condition on this shard's images. Returns counts per condition.
     Stops cleanly (after a finished image) when `time_budget_s` is used up."""
     t_start = time.time()
@@ -67,7 +67,8 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
             if img is None:
                 raise FileNotFoundError(Path(images_root) / files[image_id])
             o = run_image(img, cond, image_id, detectors, models, arms=tuple(arms) + extra,
-                          cand_mode=cand_mode, sync=sync, fp16=fp16)
+                          cand_mode=cand_mode, sync=sync, fp16=fp16,
+                          gt=gt.get(image_id) if gt is not None else None)
             runlog.append(log, record(o, image_id))
             n += 1
         counts[cond] = n

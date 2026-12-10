@@ -87,3 +87,17 @@ def test_real_condition_has_no_damage():
     out = P.run_image(img, "real_s2", "y", {"a": StubDet(0.9)}, models, arms=("P0", "P1", "P2", "P3_gfpgan"))
     assert out["lr_hw"] == (100, 120)
     np.testing.assert_allclose(out["dets"][("P0", "a")][0, :4], [24, 20, 48, 40], atol=1e-6)
+
+
+def test_oracle_arm_restores_only_true_faces():
+    img = (np.random.default_rng(2).random((200, 300, 3)) * 255).astype(np.uint8)
+    models = {"gfpgan": StubRestorer()}
+    gt_hit = (np.array([[60, 40, 120, 80]]), np.array([False]))      # StubDet's face, original pixels
+    gt_miss = (np.array([[200, 150, 260, 190]]), np.array([False]))
+    for gt, n in ((gt_hit, 1), (gt_miss, 0)):
+        out = P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, models, arms=("P1", "P3o_gfpgan"), gt=gt)
+        assert out["oracle_n"]["P3o_gfpgan|a"] == n
+        assert ("P3o_gfpgan", "a") in out["dets"]
+    import pytest
+    with pytest.raises(ValueError):
+        P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, models, arms=("P3o_gfpgan",))
