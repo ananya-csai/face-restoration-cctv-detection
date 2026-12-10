@@ -1247,6 +1247,35 @@ if SUMMARY['C_passed']:
         rows.append(row)
     cb = pd.DataFrame(rows); cb.to_csv(OUT / 'clean_val_three_detectors.csv', index=False); display(cb.round(3))
 '''),
+    code(r'''
+# C4 (added 11 Dec; rule written before running, DECISIONS 10.2): emulate the repo's coordinate mapping
+# (padding removed as (padded - scaled)/2 with the unrounded scaled size) and its rounding on OUR detections.
+# If this matches the repo script within 0.1 AP points everywhere, the model outputs are identical.
+E = {}
+for k, x in Y640.items():
+    d = np.asarray(x['dets'], float).reshape(-1, 5).copy()
+    h, w = x['hw']
+    g = 640 / max(h, w); nh, nw = int(round(h * g)), int(round(w * g))
+    top, bottom, left, right = detectors.yolo5face_pad(nh, nw)
+    Hp, Wp = nh + top + bottom, nw + left + right
+    dx = (left - (Wp - w * g) / 2) / g; dy = (top - (Hp - h * g) / 2) / g
+    d[:, [0, 2]] += dx; d[:, [1, 3]] += dy
+    d[:, [0, 2]] = d[:, [0, 2]].clip(0, w); d[:, [1, 3]] = d[:, [1, 3]].clip(0, h)
+    d[:, :4] = np.round(d[:, :4]); d[:, 4] = np.minimum(np.round(d[:, 4], 3), 1.0)
+    E[k] = d
+ap_emu = wider_official.evaluate_official({k: wider_official.to_official_format(v) for k, v in E.items()}, gt_off)
+c4 = pd.DataFrame([{'setting': s_, 'ours, repo mapping (%)': 100 * ap_emu[s_], 'repo script (%)': 100 * ap_repo[s_]}
+                   for s_ in wider_official.SETTINGS])
+c4['diff'] = c4['ours, repo mapping (%)'] - c4['repo script (%)']
+c4.to_csv(OUT / 'yolo5face_mapping_check.csv', index=False)
+display(c4.round(2))
+worst = float(c4['diff'].abs().max())
+SUMMARY['C4_mapping_max_abs_diff'] = worst
+SUMMARY['C_passed'] = bool(worst <= 0.1)
+print(f'repo mapping applied to our detections vs repo script: largest difference {worst:.2f} ->',
+      'PASSED: same model outputs, YOLO5Face adopted' if worst <= 0.1 else 'FAILED: YOLO5Face not used')
+(OUT / 'summary.json').write_text(json.dumps(SUMMARY, indent=1, default=str))
+'''),
     md("## D. Real data: DARK FACE subset, ChokePoint manifest, GPU memory with the 2048-px cap"),
     code(r'''
 DF = colab.darkface_local()
