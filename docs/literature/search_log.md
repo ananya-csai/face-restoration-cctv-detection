@@ -65,3 +65,30 @@ Findings that affect the novelty wording:
 - No study found (in these searches) that evaluates GFPGAN / CodeFormer / Real-ESRGAN as a
   plug-in before face detection with a bicubic control or a false-detection audit.
 Rows 36–44 updated/added in the matrix; `candidate` rows must be verified before citing.
+
+## 10 Dec 2026 — finalisation pass for 2024–2026 work
+
+Sources: Consensus (Semantic Scholar/OpenAlex; year >= 2024), open web search, CVF open
+access, ICLR proceedings, AAAI OJS, arXiv. Queries: blind face restoration hallucination
+and identity fidelity (diffusion/GAN priors); face restoration or super-resolution before
+face detection in surveillance; face detection robustness under blur, noise, compression
+and low resolution; low-light face detection (DARK FACE); restoration utility for
+downstream tasks vs perceptual quality. Screening on title/abstract; every added record
+checked on its official page (venue, year, pages).
+
+Added (9): miao2024waveface (CVPR 2024), wang2025osdface (CVPR 2025), chen2025ntireface
+(CVPRW 2025), tao2025mgfr (ICLR 2025), cheng2018survface (arXiv), du2024dainet (CVPR
+2024), wang2024lowlightfsr (AAAI 2024, DOI resolves), kim2024sr4ir (CVPR 2024),
+chen2025unirestore (CVPR 2025). IEEE DOIs for the CVPR papers could not be resolved from
+this environment, so official CVF/CVPR URLs are used instead of DOIs.
+
+Not added: many 2024–2026 BFR method papers (BFRffusion, InterLCM, DynFaceRestore, ...):
+one survey + representative methods suffice; low-venue face detection robustness papers
+(weak evidence); 2026 arXiv-only task-utility preprints (unreviewed).
+
+Outcome of the detection-side searches: no peer-reviewed study was found that places
+pretrained face restorers in front of fixed face detectors on surveillance-quality images
+with a size control and a hallucination audit, which is consistent with the gap stated in
+Section 2 (still "to our knowledge").
+
+Final reference list: 48 entries, all with DOI or official URL; 19 from 2024–2026.

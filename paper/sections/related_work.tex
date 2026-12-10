@@ -37,16 +37,26 @@ super-resolution model trained on synthetic real-world degradations
 \cite{wang2021realesrgan}. GFPGAN uses a pretrained face generator as a prior
 \cite{wang2021gfpgan}. CodeFormer predicts the face from a learned codebook and lets the
 user trade fidelity against quality with a weight $w$ \cite{zhou2022codeformer}.
-DifFace \cite{yue2024difface} and DiffBIR \cite{lin2024diffbir} use diffusion models.
-Their common strength is also their risk: when the input carries little information,
-the prior fills in detail that looks real but may not be there.
+DifFace \cite{yue2024difface} and DiffBIR \cite{lin2024diffbir} use diffusion models,
+and newer diffusion restorers aim at better identity preservation and speed, for
+example WaveFace \cite{miao2024waveface} and the one-step OSDFace
+\cite{wang2025osdface}. The NTIRE 2025 challenge on real-world face restoration still
+ranked methods by perceptual image quality, with a face recognition model used only as
+an identity check \cite{chen2025ntireface}. The common strength of these models is
+also their risk: when the input carries little information, the prior fills in detail
+that looks real but may not be there. Tao et al.\ call these errors false illusions,
+facial attributes and identities that the input does not support, and reduce them with
+reference images and text prompts \cite{tao2025mgfr}, which are not available in a
+CCTV pipeline.
 
 This is why image quality is not the same as usefulness. Blau and Michaeli showed that
 low distortion and good perceptual quality cannot both be maximised
 \cite{blau2018perception}, and Chen et al.\ proposed judging face super-resolution by
 identity and recognisability rather than by image quality alone \cite{chen2024fsrqa}.
 For face \emph{recognition}, the evidence is mostly negative: on TinyFace, all tested
-super-resolution methods lowered recognition performance \cite{cheng2018tinyface},
+super-resolution methods lowered recognition performance \cite{cheng2018tinyface}, on
+QMUL-SurvFace super-resolution often slightly reduced surveillance face recognition
+\cite{cheng2018survface},
 and on CVBL-CCTV-Face, pretrained CodeFormer and RestoreFormer++ gave lower accuracy
 than no enhancement, while fine-tuning on synthetic degradations helped
 \cite{das2026cvblcctv}. Whether the same restorers help or harm face
@@ -63,8 +73,12 @@ from ranking them by image quality \cite{liu2021lowlightbench}. HLA-Face reporte
 some enhancers help a lot while others damage detection, and adapts the detector to low
 light instead \cite{wang2021hlaface}. Zero-DCE enhances low-light images without paired
 training data \cite{guo2020zerodce}, a survey compares many enhancers on dark face
-detection \cite{li2022lowlightsurvey}, and multitask learning has been used to detect
-objects in the dark directly \cite{cui2021aet}. Because this setting is already
+detection \cite{li2022lowlightsurvey}, multitask learning has been used to detect
+objects in the dark directly \cite{cui2021aet}, and DAI-Net adapts a detector to the
+dark without real low-light training images and is evaluated on DARK FACE
+\cite{du2024dainet}. When faces are both dark and small, simply running a low-light
+enhancer and then a face super-resolution model accumulates errors, which motivated a
+joint low-light face super-resolution model \cite{wang2024lowlightfsr}. Because this setting is already
 studied, we treat low light as one condition among several rather than as our focus.
 
 \subsection{Does restoration help a later task?}\label{sec:search}
@@ -74,9 +88,12 @@ helps when the input is low-resolution, and that perceptual criteria are related
 usefulness but are not accurate proxies for it \cite{dai2016srhelpful}. Pei et al.\
 found that dehazing barely improves classification and sometimes reduces it
 \cite{pei2018haze}. Other work trains the restorer for the task: a denoiser guided by
-a high-level task \cite{liu2018denoising}, and task-driven super-resolution for object
+a high-level task \cite{liu2018denoising}, task-driven super-resolution for object
 detection, whose detection-friendly outputs can have lower PSNR
-\cite{haris2021taskdriven}. For small faces, several detectors include a
+\cite{haris2021taskdriven}, and SR4IR, which trains super-resolution with a perceptual
+loss computed by the task network \cite{kim2024sr4ir}. UniRestore separates perceptual
+restoration from task-oriented restoration and notes that the first often does not
+help downstream tasks \cite{chen2025unirestore}. For small faces, several detectors include a
 super-resolution branch trained jointly with detection
 \cite{bai2018tinyfacegan, zhang2020mtgan, wang2023efficientsrface}. These methods
 change the detector. They do not tell a practitioner what happens when an existing
@@ -97,7 +114,7 @@ and asks, at the same time, whether detection improves, how much of the change i
 to image size alone, and whether restoration creates detected faces that are not
 there. Claims of the form ``no study does X'' are only as good as the search behind
 them. We searched Semantic Scholar and OpenAlex records through Consensus and the open
-web on 6 December 2026, repeated the search for 2024--2026 work on 9 December 2026,
+web on 6 December 2026, repeated the search for 2024--2026 work on 9 and 10 December 2026,
 screened on title and abstract, and checked every cited record on its official page.
 The search was done by one person and is not a full systematic review, so the gap
 refers to the works we found.
@@ -115,13 +132,13 @@ Work & Task & Degradation & Plug-in & Face det. \\
 \midrule
 \cite{bai2018tinyfacegan,zhang2020mtgan} & tiny faces, small objects & low resolution & \xmark & \cmark \\
 \cite{wang2023efficientsrface} & face detection & low resolution & \xmark & \cmark \\
-\cite{haris2021taskdriven} & object detection & low resolution & \xmark & \xmark \\
+\cite{haris2021taskdriven,kim2024sr4ir} & object detection & low resolution & \xmark & \xmark \\
 \cite{dai2016srhelpful} & several vision tasks & low resolution & \cmark & \xmark \\
 \cite{pei2018haze} & classification & haze & \cmark & \xmark \\
 \cite{liu2018denoising} & high-level vision & noise & \xmark & \xmark \\
-\cite{wang2021hlaface} & face detection & low light & \xmark & \cmark \\
+\cite{wang2021hlaface,du2024dainet} & face detection & low light & \xmark & \cmark \\
 \cite{liu2021lowlightbench,yang2020ug2} & detection incl.\ faces & low light, haze, rain & \cmark & \cmark \\
-\cite{cheng2018tinyface,das2026cvblcctv} & face recognition & low res., CCTV & \cmark & \xmark \\
+\cite{cheng2018tinyface,cheng2018survface,das2026cvblcctv} & face recognition & low res., CCTV & \cmark & \xmark \\
 \cite{saleem2025underwater,awad2026underwater} & object detection & underwater & \cmark & \xmark \\
 \cite{pham2026taskguard} & object detection & blur, rain, defocus & \cmark & \xmark \\
 \midrule
