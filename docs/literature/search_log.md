@@ -91,4 +91,4 @@ pretrained face restorers in front of fixed face detectors on surveillance-quali
 with a size control and a hallucination audit, which is consistent with the gap stated in
 Section 2 (still "to our knowledge").
 
-Final reference list: 48 entries, all with DOI or official URL; 19 from 2024–2026.
+Final reference list: 48 entries, all with DOI or official URL; 18 from 2024–2026.
