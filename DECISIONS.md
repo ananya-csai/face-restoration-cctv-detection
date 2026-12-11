@@ -279,17 +279,17 @@ second machine running other shards), not with a smaller study.
 | Sanity gate before the main runs | Pilot: P3-GFPGAN far below bicubic even on s2_none (SCRFD 0.606 vs 0.888). Before spending GPU hours we rule out a bug: (1) on validation, P3 restricted to candidates that match a ground-truth face vs only background candidates, which splits the drop into damaged real faces and invented faces; (2) visual check of aligned, restored and pasted faces on ChokePoint frames; (3) P3 with an identity "restorer" (aligned crop returned unchanged, then pasted back) must give AP50 within 1 point of P1; the warp there and back interpolates twice, so this measures what the align-and-paste step alone costs. Main runs start only if (3) passes and (1)-(2) show no misalignment | **Run 1 (10 Dec, L4): FAILED** for SCRFD (identity vs P1: s2_none 0.888 -> 0.862, s4_blur 0.433 -> 0.397; RetinaFace within 0.01). Cause found: the paste warped the restored crop with a black border, and the soft blend mixed that black into the image around small candidates (mean error ~20 grey levels for 8-px faces). SCRFD proposes ~35-41 candidates per image, mostly small, so it was hit hardest. Fix: replicated borders when warping back (round-trip error 8 px: 20 -> 1.9; 16 px: 7.9 -> 0.9). Regression test added. **Run 2 (11 Dec, L4): PASSED** — identity vs P1 largest |difference| 0.0005 AP50 (all 4 detector x condition cells). Validation observation (48 pilot images; not a result): GFPGAN restoring only true-face candidates vs P1: RetinaFace s2_none 0.820 vs 0.842, s4_blur 0.522 vs 0.492; SCRFD 0.897 vs 0.888, 0.586 vs 0.433. Only background candidates: RetinaFace 0.770 / 0.304, SCRFD 0.607 / 0.039. CodeFormer (w 0.5) true-face only is below P1 in all four cells (0.777, 0.443, 0.846, 0.357); background-only harms less than GFPGAN. Validation-only observation from run 1 (to be re-checked in run 2): restoring only true-face candidates raised AP50 (SCRFD+GFPGAN s4_blur 0.433 -> 0.584), restoring only background candidates collapsed it (0.037) |
 | Compute plan | GPU hours from pilot timing; WIDER test split into shards over machines (`tools/run_study.py`, `frcd.study`) | Pilot (union, fp32, T4): 15.5 s per image per condition, 44.6 h for WIDER 800 x 14. With own mode and the full low-light arm: about 55-60 T4-hours for WIDER, plus about 15 h for the CodeFormer w sweep, about 7 h for DARK FACE and ChokePoint; a third detector adds about 40%. Run as shards on Colab Pro and the lab GPU | fixed |
 
-### 10.3 Planned extensions (agreed 10 Dec 2026; only if H1-H7 are on schedule, decision ~20-21 Dec)
+### 10.3 Planned extensions (agreed 10 Dec 2026; made firm on 11 Dec: all three are done, after the core study)
 
-Priority order. Each design is committed here before it touches test images.
+Internship runs to 10 Jan 2027; target is to finish experiments by end of December. Order below. The core study (H1-H7) is finished first; each extension design is committed here before it touches test images, and its result is reported whether it helps or not.
 1. **E2 degradation-aware detector fine-tuning**: fine-tune RetinaFace and/or SCRFD on
    WIDER FACE **train** images (never our val/test) with `frcd.degrade`; compare with the
    restoration pipelines. Baseline for "why not train the detector instead?".
 2. **E1 invented-face check**: keep a detection on the restored image only if the
    unrestored (bicubic) image supports it (score floor and/or landmark consistency). No
    training.
-3. **E3 small learned restore-or-not network** on the face crop, compared with the
-   logistic H7 rule; only if H7 shows a real benefit.
+3. **E3 small learned restore-or-not network** (a tiny CNN) on the face crop, compared with the
+   logistic H7 rule and the oracle upper bound.
 Not planned: a new large restoration or detection architecture.
 
 ## 10.4 PROTOCOL v1.0 — FROZEN (11 Dec 2026, before any test image is scored)
@@ -331,6 +331,7 @@ Everything above, plus:
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-11 | Extensions E1-E3 made firm (all three, after the core study; target end of December) | Agreed with Ananya; internship until 10 Jan 2027 |
 | 2026-12-11 | **Protocol v1.0 frozen** (§10.4): three detectors, oracle arms, real-data settings, compute plan | All checks of notebook 11 passed |
 | 2026-12-10 | Sanity gate run 1 failed (identity control, SCRFD); paste dark-halo bug fixed with replicated borders; gate run 2 required | Notebook 11 did its job before any main run |
 | 2026-12-09 | Notebook 11 (checks before the main runs): sanity gate with identity restorer and face/background split, visual check, YOLO5Face reproduction, DARK FACE subset (600: 150/450, same stratified rule as WIDER), ChokePoint run manifest, real-data memory with 2048-px cap | All pass rules written before running |
