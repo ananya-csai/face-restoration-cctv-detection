@@ -1451,6 +1451,167 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+# --------------------------------------------------------------------------- 13
+NB["13_main_real.ipynb"] = [
+    md("""
+# 13 — Main runs on real data (protocol v1.0)
+
+Same pipelines and detectors as notebook 12, on real (not synthetic) damage:
+- **ChokePoint** (real CCTV portal frames, our hand-checked boxes): condition `real_s2`,
+  623 frames (120 val / 503 test). About 1 hour.
+- **DARK FACE** (real night-time images): condition `real_lowlight_s2`, 600 images
+  (148 val / 452 test), with every arm also after Zero-DCE (LL_*). About 12-14 hours.
+
+No synthetic damage; P1/P2/P3 upscale by 2; detectors see at most 2048 px (long side) on these
+larger images (DECISIONS 10.2), the same for every arm.
+
+**How to run**
+1. Runtime type **L4**. Run this in a different session from notebook 12, or after it.
+2. Settings: leave as they are (ChokePoint first because it is short, then DARK FACE val, then test).
+3. **Run all.** Every finished image is saved to Drive at once; running again continues where it stopped.
+4. At the end the last cell prints STATUS and a progress table, then disconnects the runtime.
+
+No accuracy is computed here (analysis notebook only).
+Send Claude: the speed-check line and the final STATUS block.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+DATASETS = ('chokepoint', 'darkface')   # run in this order
+SPLITS = ('val', 'test')
+SHARD, NUM_SHARDS = 0, 1
+HOURS = 20               # most this session may run (Colab allows up to 24 h)
+AUTO_DISCONNECT = True   # disconnect the runtime when the run ends, to save units
+'''),
+    code(r'''
+# Load data, detectors and restorers (about 5-10 minutes)
+!pip install -q thop seaborn
+import json, subprocess, time, traceback, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, detectors, restore, runlog, study, chokepoint as cp
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+assert set(DATASETS) <= {'chokepoint', 'darkface'} and set(SPLITS) <= {'val', 'test'}
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+EXPECT = {('chokepoint', 'val'): 120, ('chokepoint', 'test'): 503, ('darkface', 'val'): 148, ('darkface', 'test'): 452}
+JOBS = []   # (tag, manifest, image folder, ground truth, condition)
+
+if 'chokepoint' in DATASETS:
+    A = dirs['outputs'] / 'chokepoint_annot'
+    PKG = Path('/content/review_pkg')
+    if not (PKG / 'manifest_v1.csv').exists():
+        with zipfile.ZipFile(A / 'package_v1.zip') as z:
+            z.extractall(PKG)
+    FIN = Path('/content/final_v1_labels')
+    if not FIN.exists():
+        with zipfile.ZipFile(A / 'final_v1' / 'labels_final_v1.zip') as z:
+            z.extractall(FIN)
+    gtc = pd.read_csv(A / 'final_v1' / 'gt_final_v1.csv')
+    crec = cp.load_reviewed(FIN, gtc)
+    assert len(crec) == 623, len(crec)
+    CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in crec}
+    for sp in SPLITS:
+        g = gtc[gtc.split == sp]
+        man = pd.DataFrame({'image_id': g.image.str[:-4].tolist(), 'file': g.image.tolist()})
+        JOBS.append((f'chokepoint_{sp}', man, PKG / 'images', CGT, 'real_s2'))
+
+if 'darkface' in DATASETS:
+    DF = colab.darkface_local()
+    drecs = datasets.load_darkface(DF['images'], DF['labels'])
+    DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in drecs}
+    dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+    for sp in SPLITS:
+        man = dsub[dsub.split == sp][['image_id', 'file']].reset_index(drop=True)
+        JOBS.append((f'darkface_{sp}', man, DF['images'], DGT, 'real_lowlight_s2'))
+
+for tag, man, root, gt, cond in JOBS:
+    data, sp = tag.split('_')
+    assert len(man) == EXPECT[(data, sp)], (tag, len(man))
+    miss = [f for f in man.file if not (Path(root) / f).exists()]
+    assert not miss, f'{tag}: {len(miss)} images missing, e.g. {miss[:3]}'
+    assert all(i in gt for i in man.image_id), f'{tag}: ground truth missing for some images'
+    print(f'{tag}: {len(man)} images, {sum(int((~gt[i][1]).sum()) for i in man.image_id)} scored faces, condition {cond}')
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True)
+       for n in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')}
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE_REAL          # 2048 px on real data, every arm
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights'])}
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5')
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'v1.0', 'max_side': detectors.MAX_SIDE_REAL, 'realesrgan_fp16': MODELS['esr2'].half,
+        'face_restorers_fp16': False, 'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+print('ready:', len(JOBS), 'jobs;', len(DET), 'detectors at', detectors.MAX_SIDE_REAL, 'px')
+'''),
+    code(r'''
+# Speed and memory check on one image of each dataset (about 3 minutes; nothing is saved)
+def arms_for(cond):
+    return ARMS + tuple('LL_' + a for a in ARMS) if 'lowlight' in cond else ARMS
+first = {}
+for tag, man, root, gt, cond in JOBS:
+    first.setdefault(cond, (man.image_id.iloc[0], Path(root) / man.file.iloc[0], gt))
+torch.cuda.reset_peak_memory_stats()
+sec = {}
+for k, (cond, (iid, path, gt)) in enumerate(first.items()):
+    img = cv2.imread(str(path))
+    if k == 0:
+        _ = run_image(img, cond, iid, DET, MODELS, arms=ARMS, gt=gt[iid])    # warm-up, not timed
+    t0 = time.time()
+    _ = run_image(img, cond, iid, DET, MODELS, arms=arms_for(cond), sync=torch.cuda.synchronize, gt=gt[iid])
+    sec[cond] = time.time() - t0
+left_h = 0.0
+for tag, man, root, gt, cond in JOBS:
+    mine = len(study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS))
+    left_h += max(mine - study.count_done(OUTD, tag, cond), 0) * sec[cond] / 3600
+print('speed check: ' + ', '.join(f'{c} {s:.1f} s/image' for c, s in sec.items()) +
+      f'; about {left_h:.1f} h left for this shard (rough); '
+      f'GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB')
+'''),
+    code(r'''
+# The real run: every job in order. When it ends it prints a summary, saves progress and disconnects.
+t_run = time.time()
+status, errors, tables = 'finished', 0, []
+try:
+    for tag, man, root, gt, cond in JOBS:
+        budget = HOURS * 3600 - (time.time() - t_run)
+        if budget <= 0:
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+        counts = study.run_shard(man, root, OUTD, tag, [cond], DET, MODELS, ARMS, SHARD, NUM_SHARDS,
+                                 'own', False, torch.cuda.synchronize, tqdm, budget, gt=gt, meta=META)
+        errors += counts.get('errors', 0)
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+for tag, man, root, gt, cond in JOBS:
+    t = study.progress_table(OUTD, tag, [cond], len(man)).assign(job=tag)
+    t.to_csv(OUTD / tag / f'progress_shard{SHARD}of{NUM_SHARDS}.csv', index=False) if (OUTD / tag).exists() else None
+    tables.append(t)
+prog = pd.concat(tables)[['job', 'cond', 'done', 'of', 'percent']]
+print('=' * 70)
+print('STATUS:', status)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {errors}')
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'images')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""
