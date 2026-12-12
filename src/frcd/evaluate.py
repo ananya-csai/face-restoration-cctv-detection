@@ -52,26 +52,26 @@ def match_image(dets, gt_boxes, gt_ignore, iou_thr: float = 0.5,
     order = np.argsort(-dets[:, 4], kind="stable")
     dets = dets[order]
     ious = iou_matrix(dets[:, :4], gt)
+    # Fast path (same result): a detection with IoU < iou_thr to every face can neither match
+    # nor be ignored, so it is a false positive (or dropped by the size rule) and changes no
+    # state. Only detections near some face go through the greedy loop, in score order.
+    near = (ious >= iou_thr).any(1) if len(gt) else np.zeros(len(dets), bool)
+    status = np.full(len(dets), 2, dtype=np.int8)        # 0 TP, 1 skip, 2 FP
     matched = np.zeros(len(gt), dtype=bool)
-    scores, tps = [], []
-    for k in range(len(dets)):
-        if len(gt):
-            cand = np.where(~ign & ~matched, ious[k], -1.0)
-            j = int(np.argmax(cand))
-            if cand[j] >= iou_thr:
-                matched[j] = True
-                scores.append(dets[k, 4]); tps.append(True)
-                continue
-            # overlaps an ignored face -> neither TP nor FP
-            if np.any(ign) and np.max(np.where(ign, ious[k], -1.0)) >= iou_thr:
-                continue
-        if size_range is not None:
-            dh = (dets[k, 3] - dets[k, 1]) / size_scale
-            if dh < size_range[0] or dh >= size_range[1]:
-                continue
-        scores.append(dets[k, 4]); tps.append(False)
-    return ImageRecord(np.array(scores, dtype=np.float64), np.array(tps, dtype=bool),
-                       int((~ign).sum()))
+    for k in np.flatnonzero(near):
+        cand = np.where(~ign & ~matched, ious[k], -1.0)
+        j = int(np.argmax(cand))
+        if cand[j] >= iou_thr:
+            matched[j] = True
+            status[k] = 0
+        elif np.any(ign) and np.max(np.where(ign, ious[k], -1.0)) >= iou_thr:
+            status[k] = 1
+    if size_range is not None:
+        dh = (dets[:, 3] - dets[:, 1]) / size_scale
+        out_of_bin = (dh < size_range[0]) | (dh >= size_range[1])
+        status[(status == 2) & out_of_bin] = 1
+    keep = status != 1
+    return ImageRecord(dets[keep, 4].astype(np.float64), status[keep] == 0, int((~ign).sum()))
 
 
 def _pr_from_records(records: list[ImageRecord], idx=None):

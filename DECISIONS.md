@@ -344,6 +344,10 @@ run on any data.
   assigned to the candidate whose box contains the detection's centre (if several, the one
   with the highest IoU); a detection assigned to a candidate with g = 1 is taken from P3, one
   assigned to a candidate with g = 0 or to no candidate is taken from P1.
+- **Check of the fusion step (added before the analysis was run):** fusion with g = 1 for every
+  candidate is compared with the real P3 run, and fusion with g = 1 only on true faces with the
+  real P3o run (AP50 difference per condition and detector). Small differences mean the fusion is
+  a fair stand-in for restoring only the selected faces; large ones are reported as a limitation.
 - **H7 decision rule (§10.1):** supported if the logistic or the tree rule keeps >= 80% of the
   recall gain at tau_d of always-restore (P3) over never-restore (P1), with a lower H than P3,
   with paired bootstrap CIs on test. On validation the rules are in-sample (reported as such).

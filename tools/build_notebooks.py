@@ -1625,6 +1625,148 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+# --------------------------------------------------------------------------- 16
+NB["16_analysis_val.ipynb"] = [
+    md('''
+# 16 — Analysis of the WIDER validation runs (no GPU needed)
+
+Reads the notebook 12 logs of the **200 WIDER validation images** only (never test) and:
+1. checks the logs are complete (14 conditions x 200 images, every arm and detector);
+2. computes AP50 (overall and by face size), AP75, recall and false positives at the fixed
+   operating threshold (DECISIONS 10.5), and the hallucination rate;
+3. fixes the operating threshold of each detector (1.0 false positive per image for P1);
+4. fits the H7 restore-or-not rules (DECISIONS 10.1) and shows how they do on validation
+   (in-sample, so only a sanity check; the real H7 test is on the test images later).
+
+**How to run:** Runtime type **CPU** is enough (no GPU units used). If Colab says
+"too many sessions", run it after notebook 13 has finished. **Run all.** About 20-40 minutes.
+Send Claude: the screenshots of the last two cells.
+'''),
+    BOOT,
+    code(r'''
+# Packages: only this repository (Colab already has numpy, pandas, OpenCV, scikit-learn)
+!pip install -q -e . --no-deps
+'''),
+    code(r'''
+import json, time, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import analysis as A, colab, datasets, degrade, study, wider_official
+from frcd import evaluate as E
+
+TAG = 'wider_val'                      # validation only
+assert TAG.endswith('_val')
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUTA = dirs['outputs'] / 'analysis_v1' / 'val'
+OUTA.mkdir(parents=True, exist_ok=True)
+
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_val')
+recs_gt = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_val_bbx_gt.txt')
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs_gt, gt_off, 'hard'))
+GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs_gt}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+IDS = sorted(sub[sub.split == 'val'].image_id)
+assert len(IDS) == 200
+print('validation images:', len(IDS), '| scored faces:', sum(int((~GT[i][1]).sum()) for i in IDS))
+'''),
+    code(r'''
+# 1-2. Completeness check and AP tables, condition by condition (about 1-2 min per condition)
+t0 = time.time()
+tables, keep_all, cand_all, problems = [], {}, [], []
+p1_pool = {}
+for cond in degrade.CONDITIONS:
+    recs = study.read_condition(OUTD, TAG, cond)
+    missing = sorted(set(IDS) - set(recs))
+    extra = sorted(set(recs) - set(IDS))
+    keys = A.keys_of(recs)
+    short = [i for i in IDS if i in recs and set(recs[i]['dets']) != set(keys)]
+    if missing or extra or short:
+        problems.append((cond, len(missing), len(extra), len(short)))
+    recs = {i: recs[i] for i in IDS if i in recs}
+    t, keep = A.condition_table(recs, GT, cond)
+    tables.append(t)
+    keep_all[cond] = keep
+    for k, r in keep.items():
+        arm, det = A.split_key(k)
+        if arm == 'P1':
+            p1_pool.setdefault(det, []).extend(r)
+    cand_all.append(A.candidate_table(recs, GT, cond))
+    print(f'{cond:12s} images {len(recs)}  keys {len(keys)}  candidates {len(cand_all[-1])}  ({time.time() - t0:.0f} s)')
+    del recs
+assert not problems, f'INCOMPLETE LOGS (cond, missing, extra, incomplete): {problems}'
+AP = pd.concat(tables, ignore_index=True)
+CAND = pd.concat(cand_all, ignore_index=True)
+print('logs complete: 14 conditions x 200 images, every record has all', len(keys), 'or more keys')
+'''),
+    code(r'''
+# 3. Operating threshold per detector (DECISIONS 10.5) and operating points, hallucination rate
+TAUS = A.operating_thresholds(p1_pool)
+print('operating thresholds (1.0 FP/image for P1 on val):', {k: round(v, 4) for k, v in TAUS.items()})
+OP = pd.concat([A.operating_table(keep_all[c], c, TAUS) for c in degrade.CONDITIONS], ignore_index=True)
+HAL = A.hallucination_table(CAND, TAUS)
+A.save_json({'fppi_budget': A.FPPI_BUDGET, 'taus': TAUS, 'from': 'WIDER val P1, 14 conditions'}, OUTA / 'operating_thresholds_v1.json')
+AP.merge(OP, on=['cond', 'arm', 'det']).to_csv(OUTA / 'metrics_val.csv', index=False)
+HAL.to_csv(OUTA / 'hallucination_val.csv', index=False)
+CAND.to_csv(OUTA / 'h7_candidates_val.csv.gz', index=False)
+print('saved metrics_val.csv, hallucination_val.csv, h7_candidates_val.csv.gz')
+'''),
+    code(r'''
+# 4. Fit the H7 rules (DECISIONS 10.1) on validation and save them
+RULES = A.fit_rules(CAND)
+A.save_json(RULES, OUTA / 'h7_rules_v1.json')
+for k, e in RULES['rules'].items():
+    if 'constant' in e:
+        print(f'{k:28s} n={e["n"]:6d}  constant rule: restore={e["constant"]}')
+    else:
+        print(f'{k:28s} n={e["n"]:6d}  helped={e["n_pos"] / e["n"]:.2f}  logistic coef (log h, s_U, blur) =',
+              np.round(e['logistic']['coef'], 2))
+'''),
+    code(r'''
+# 5. H7 on validation (in-sample): AP50, recall at tau and hallucination rate of the rules vs P1, P3, P3o
+rows = []
+t0 = time.time()
+for cond in degrade.CONDITIONS:
+    recs = {i: r for i, r in study.read_condition(OUTD, TAG, cond).items() if i in GT}
+    ids = sorted(recs)
+    for det in TAUS:
+        for p3, name in A.RESTORERS.items():
+            row = {'cond': cond, 'det': det, 'restorer': name}
+            for arm in ('P1', p3, p3.replace('P3_', 'P3o_')):
+                r = keep_all[cond][f'{arm}|{det}']
+                op = E.operating_point(r, TAUS[det])
+                tag = {'P1': 'never', p3: 'always'}.get(arm, 'oracle')
+                row[f'ap50_{tag}'], row[f'recall_{tag}'], row[f'fppi_{tag}'] = E.average_precision(r), op['recall'], op['fp_per_image']
+            for kind in ('logistic', 'tree', 'all', 'oracle'):     # 'all'/'oracle': checks of the fusion step
+                fused = A.gated_dets(recs, cond, RULES, p3, det, kind, gts=GT)
+                r = A.image_records(recs, GT, ids, None, dets_override=fused)
+                op = E.operating_point(r, TAUS[det])
+                kn = 'fusedoracle' if kind == 'oracle' else kind
+                row[f'ap50_{kn}'], row[f'recall_{kn}'], row[f'fppi_{kn}'] = E.average_precision(r), op['recall'], op['fp_per_image']
+            rows.append(row)
+    print(f'{cond:12s} done ({time.time() - t0:.0f} s)')
+    del recs
+H7V = pd.DataFrame(rows)
+H7V.to_csv(OUTA / 'h7_val_insample.csv', index=False)
+'''),
+    code(r'''
+# SUMMARY (send Claude screenshots of this cell's output)
+pd.set_option('display.width', 250); pd.set_option('display.max_columns', 30)
+arms = ['P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5']
+for det in TAUS:
+    t = AP[(AP.det == det) & AP.arm.isin(arms)].pivot(index='cond', columns='arm', values='ap50')[arms]
+    print(f'\nAP50 on WIDER val, {det}'); display(t.loc[degrade.CONDITIONS].round(3))
+s = H7V.groupby(['det', 'restorer'])[[c for c in H7V.columns if c.startswith(('recall_', 'ap50_'))]].mean()
+print('\nH7 on validation (in-sample; mean over the 14 conditions)'); display(s.round(3))
+chk = pd.DataFrame({'P3 vs fusion with g=1 (AP50)': (H7V.ap50_always - H7V.ap50_all).abs().describe()[['mean', 'max']],
+                    'P3o vs fusion with true faces (AP50)': (H7V.ap50_oracle - H7V.ap50_fusedoracle).abs().describe()[['mean', 'max']]})
+print('\nFusion check: how close detection-level fusion is to really restoring (small = good)'); display(chk.round(4))
+h = HAL[HAL.pre == ''].groupby(['arm', 'det']).H.mean().unstack()
+print('\nHallucination rate H (mean over conditions)'); display(h.round(3))
+print('\nfiles in', OUTA, ':', sorted(p.name for p in OUTA.iterdir()))
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""
