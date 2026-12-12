@@ -83,7 +83,8 @@ def run(srcs, g):
         exec(compile(src, f'cell{k}', 'exec'), g)
     return g
 
-g12 = run(cells('12_main_wider.ipynb', 2), {'display': lambda d: None})
+c12 = cells('12_main_wider.ipynb', 2); c12[0] += "\nSPLIT = 'val'"
+g12 = run(c12, {'display': lambda d: None})
 assert g12['status'] == 'finished'
 print('validation logs made')
 g = run(cells('16_analysis_val.ipynb', 2), {'display': lambda d: print(d.to_string())})
@@ -92,7 +93,7 @@ files = sorted(p.name for p in OUTA.iterdir())
 assert files == ['h7_candidates_val.csv.gz', 'h7_rules_v1.json', 'h7_val_insample.csv', 'hallucination_val.csv',
                  'metrics_val.csv', 'operating_thresholds_v1.json'], files
 m = pd.read_csv(OUTA / 'metrics_val.csv')
-assert len(m) == 14 * 21 + 2 * 21, len(m)          # 7 arms x 3 detectors, plus LL_ arms on 2 low-light conditions
+assert len(m) == 14 * 27 + 2 * 27, len(m)          # 9 arms x 3 detectors, plus LL_ arms on 2 low-light conditions
 rules = json.load(open(OUTA / 'h7_rules_v1.json'))
 assert len(rules['rules']) == 6 and all('logistic' in e for e in rules['rules'].values()), rules['rules'].keys()
 h7 = pd.read_csv(OUTA / 'h7_val_insample.csv')

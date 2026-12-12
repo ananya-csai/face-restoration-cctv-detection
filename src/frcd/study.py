@@ -36,6 +36,7 @@ def record(o: dict, image_id: str) -> dict:
     return {"image_id": image_id, "params": o["params"], "ms": o["ms"],
             "n_cands": {k: len(v) for k, v in o["cands"].items()},
             "cands": o["cands"], "cand_blur": o.get("cand_blur", {}), "oracle_n": o.get("oracle_n", {}),
+            "gated_n": o.get("gated_n", {}),
             "dets": {f"{a}|{d}": v for (a, d), v in o["dets"].items()}}
 
 

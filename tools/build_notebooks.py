@@ -1341,11 +1341,12 @@ Runs every pipeline on the WIDER FACE subset under all 14 degradation conditions
 three frozen detectors (RetinaFace-R50, SCRFD-10GF, YOLO5Face-m):
 P0, P1, P2 (Real-ESRGAN), P3 GFPGAN and CodeFormer (w 0.5) on each detector's own candidates,
 the oracle versions P3o (only true-face candidates restored; upper bound for H7), and on the
-two low-light conditions the same set again after Zero-DCE (LL_*).
+two low-light conditions the same set again after Zero-DCE (LL_*). Since v1.1 also P3g: only the
+candidates selected by the frozen H7 rule (fitted on validation) are restored.
 
 **How to run**
 1. Runtime type **L4** (T4 also works, about half the speed).
-2. Settings cell: first `SPLIT = 'val'` (200 images), later `'test'` (600 images).
+2. Settings cell: `SPLIT = 'test'` (600 images). Validation (200 images) was run on 11-12 Dec.
 3. `HOURS` = the most this session may run; it stops cleanly after the current image.
 4. **Run all.** Every finished image is saved to Drive at once; running again continues where it stopped.
 5. When the run ends (finished, time limit or error) the last cell saves the progress table and,
@@ -1359,7 +1360,7 @@ Send Claude: the speed-check line and the final summary (progress table).
     BOOT, INSTALL,
     code(r'''
 # Settings
-SPLIT = 'val'            # 'val' first, then 'test'
+SPLIT = 'test'           # validation is done (12 Dec); test now
 SHARD, NUM_SHARDS = 0, 1
 HOURS = 20               # most this session may run (Colab allows up to 24 h)
 AUTO_DISCONNECT = True   # disconnect the runtime when the run ends, to save units
@@ -1397,11 +1398,16 @@ MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealES
           'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
           'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
           'zerodce': restore.ZeroDCE(dirs['weights'])}
-ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5')
+import hashlib
+RULES_FILE = 'configs/frozen/h7_rules_v1.json'     # H7 rules fitted on validation and frozen (DECISIONS 10.6)
+assert hashlib.sha256(open(RULES_FILE, 'rb').read()).hexdigest() == 'f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6', 'H7 rules file changed'
+MODELS['h7_rules'] = json.load(open(RULES_FILE))
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5',
+        'P3g_gfpgan', 'P3g_codeformer_0.5')
 OUTD = dirs['outputs'] / 'study_v1'
 TAG = f'wider_{SPLIT}'
 META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
-        'protocol': 'v1.0', 'split': SPLIT, 'realesrgan_fp16': MODELS['esr2'].half, 'face_restorers_fp16': False,
+        'protocol': 'v1.1', 'split': SPLIT, 'h7_rules_sha256': 'f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6', 'realesrgan_fp16': MODELS['esr2'].half, 'face_restorers_fp16': False,
         'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
         'gpu': torch.cuda.get_device_name(0)}
 print('ready:', len(DET), 'detectors,', len(MODELS), 'models; Real-ESRGAN fp16 =', META['realesrgan_fp16'])
@@ -1474,7 +1480,7 @@ larger images (DECISIONS 10.2), the same for every arm.
 
 **How to run**
 1. Runtime type **L4**. Run this in a different session from notebook 12, or after it.
-2. Settings: leave as they are (ChokePoint first because it is short, then DARK FACE val, then test).
+2. Settings: `SPLITS = ('test',)` (validation was run on 12 Dec). ChokePoint first because it is short, then DARK FACE.
 3. **Run all.** Every finished image is saved to Drive at once; running again continues where it stopped.
 4. At the end the last cell prints STATUS and a progress table, then disconnects the runtime.
 
@@ -1485,7 +1491,7 @@ Send Claude: the speed-check line and the final STATUS block.
     code(r'''
 # Settings
 DATASETS = ('chokepoint', 'darkface')   # run in this order
-SPLITS = ('val', 'test')
+SPLITS = ('test',)       # validation is done (12 Dec); test now
 SHARD, NUM_SHARDS = 0, 1
 HOURS = 20               # most this session may run (Colab allows up to 24 h)
 AUTO_DISCONNECT = True   # disconnect the runtime when the run ends, to save units
@@ -1552,9 +1558,14 @@ MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']),
           'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
           'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
           'zerodce': restore.ZeroDCE(dirs['weights'])}
-ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5')
+import hashlib
+RULES_FILE = 'configs/frozen/h7_rules_v1.json'     # H7 rules fitted on WIDER validation and frozen (DECISIONS 10.6)
+assert hashlib.sha256(open(RULES_FILE, 'rb').read()).hexdigest() == 'f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6', 'H7 rules file changed'
+MODELS['h7_rules'] = json.load(open(RULES_FILE))
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5',
+        'P3g_gfpgan', 'P3g_codeformer_0.5')
 META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
-        'protocol': 'v1.0', 'max_side': detectors.MAX_SIDE_REAL, 'realesrgan_fp16': MODELS['esr2'].half,
+        'protocol': 'v1.1', 'h7_rules_sha256': 'f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6', 'max_side': detectors.MAX_SIDE_REAL, 'realesrgan_fp16': MODELS['esr2'].half,
         'face_restorers_fp16': False, 'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
         'gpu': torch.cuda.get_device_name(0)}
 print('ready:', len(JOBS), 'jobs;', len(DET), 'detectors at', detectors.MAX_SIDE_REAL, 'px')

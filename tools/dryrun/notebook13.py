@@ -76,17 +76,17 @@ def run(extra=''):
         src = '\n'.join(l for l in src.splitlines() if not l.strip().startswith('!'))
         exec(compile(src + ('\n' + extra if k == 0 else ''), f'cell{k}', 'exec'), g)
     return g
-g = run()
+g = run("SPLITS = ('val', 'test')")
 assert g['status'] == 'finished', g['status']
 assert int(g['prog'].done.sum()) == 1223, g['prog']
 assert set(SIDES) == {2048}, set(SIDES)
 OUT = ROOT / 'outputs/study_v1'
 r = json.loads(open(OUT / 'darkface_test/real_lowlight_s2/shard0of1.jsonl').readline())
-assert 'LL_P3o_gfpgan|yolo5face_m' in r['dets'] and r['oracle_n'], r['oracle_n']
+assert 'LL_P3o_gfpgan|yolo5face_m' in r['dets'] and 'LL_P3g_gfpgan|yolo5face_m' in r['dets'] and r['oracle_n'], r['oracle_n']
 c = json.loads(open(OUT / 'chokepoint_val/real_s2/shard0of1.jsonl').readline())
 assert not any(k.startswith('LL_') for k in c['dets'])
 print('darkface record arms:', len(r['dets']), '| chokepoint record arms:', len(c['dets']), '| oracle_n', list(r['oracle_n'].items())[:1])
-g = run(); assert int(g['prog'].done.sum()) == 1223 and g['status'] == 'finished'      # resume: nothing left
-shutil.rmtree(OUT); g = run('HOURS = 0.00001'); print('time-limit status:', g['status'])
+g = run("SPLITS = ('val', 'test')"); assert int(g['prog'].done.sum()) == 1223 and g['status'] == 'finished'      # resume: nothing left
+shutil.rmtree(OUT); g = run("SPLITS = ('val', 'test')\nHOURS = 0.00001"); print('time-limit status:', g['status'])
 print('unassign calls:', len(UN))
 print('SIMULATION 13 OK')

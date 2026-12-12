@@ -62,16 +62,16 @@ def run(overrides, label):
     print(f'--- {label}: unassign called {len(UNASSIGNED)}x')
     return g
 
-g = run('', 'val run')
+g = run("SPLIT = 'val'", 'val run')
 assert int(g['prog'].done.sum()) == 200 * 14, g['prog']
 assert g['status'] == 'finished'
 r = json.loads(open(ROOT / 'outputs/study_v1/wider_val/s4_lowlight/shard0of1.jsonl').readline())
 keys = set(r['dets'])
-assert 'LL_P3o_codeformer_0.5|yolo5face_m' in keys and 'P3o_gfpgan|scrfd_10g' in keys, sorted(keys)[:5]
+assert 'LL_P3g_codeformer_0.5|yolo5face_m' in keys and 'LL_P3o_codeformer_0.5|yolo5face_m' in keys and 'P3o_gfpgan|scrfd_10g' in keys, sorted(keys)[:5]
 print('arms x detectors per low-light record:', len(keys), '| oracle counts:', list(r['oracle_n'].items())[:2])
 info = json.loads(open(ROOT / 'outputs/study_v1/wider_val/run_info.jsonl').readline())
 print('meta saved:', info['meta']['protocol'], info['meta']['realesrgan_fp16'], info['meta']['split'])
-g = run('', 'val again (resume, nothing left)')
+g = run("SPLIT = 'val'", 'val again (resume, nothing left)')
 assert g['counts']['s2_none'] == 0
 # test split with missing images must stop in the load cell with a clear message
 try:
@@ -80,6 +80,6 @@ except AssertionError as e:
     print('test split check stops as expected:', str(e)[:60])
 # time limit
 shutil.rmtree(ROOT / 'outputs/study_v1/wider_val')
-g = run('HOURS = 0.00001', 'time limit')
+g = run("SPLIT = 'val'\nHOURS = 0.00001", 'time limit')
 print('status:', g['status'])
 print('SIMULATION OK')

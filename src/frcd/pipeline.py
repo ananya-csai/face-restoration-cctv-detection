@@ -98,6 +98,19 @@ def candidate_blur(img: np.ndarray, boxes: np.ndarray, size: int = 64) -> list[f
     return out
 
 
+def h7_gate(rules: dict, arm: str, det: str, cands: np.ndarray, blur) -> np.ndarray:
+    """Logistic H7 rule (frozen, DECISIONS 10.1/10.6) for arm 'P3g_<restorer>[_<w>]':
+    True = restore this candidate. Inputs: log box height and score on the bicubic image,
+    and the blur measure."""
+    from .analysis import gate
+    key = f"{arm[len('P3g_'):]}|{det}"
+    c = np.asarray(cands, float).reshape(-1, 5)
+    if not len(c):
+        return np.zeros(0, bool)
+    h = np.log(np.maximum(c[:, 3] - c[:, 1], 1e-3))
+    return gate(rules["rules"][key], "logistic", h, c[:, 4], np.asarray(blur, float))
+
+
 def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
               arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
               cand_mode: str = "own", cand_thr: float = 0.05, max_cands: int = 100,
@@ -144,7 +157,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         """P0..P3 on `base` (the degraded image, or its Zero-DCE version); arm names get `pre`."""
         if "P0" in sub:
             detect_all(pre + "P0", base)
-        p3_arms = [a for a in sub if a.startswith("P3_") or a.startswith("P3o_")]
+        p3_arms = [a for a in sub if a.startswith(("P3_", "P3o_", "P3g_"))]
         if "P1" not in sub and not p3_arms and pre:
             p1_res = None
         else:
@@ -179,13 +192,20 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
             restorer = models[restorer_name]
             oracle = arm.startswith("P3o_")
+            gated = arm.startswith("P3g_")
             if oracle and gt is None:
                 raise ValueError(f"{arm} needs gt=(boxes, ignore)")
+            if gated and "h7_rules" not in models:
+                raise ValueError(f"{arm} needs models['h7_rules'] (the frozen H7 rules)")
             for g, (cd, ck) in groups.items():
                 if oracle:
                     keep = true_face_mask(_to_orig(cd, None, fxp, fyp)[0], gt[0], gt[1])
                     ck = ck[keep]
                     out.setdefault("oracle_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
+                if gated:   # v1.1: restore only the candidates the frozen H7 rule selects
+                    keep = h7_gate(models["h7_rules"], arm, g, cd, out["cand_blur"][pre + g])
+                    ck = ck[keep]
+                    out.setdefault("gated_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
                 t0 = _tick(sync)
                 p3 = (restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
                       if len(ck) else p1)

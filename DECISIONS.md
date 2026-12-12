@@ -354,6 +354,37 @@ run on any data.
 - **Validation is used for:** checking the logs for errors, tau_d, and fitting H7. Validation
   numbers appear in the paper only as clearly labelled validation results.
 
+## 10.6 PROTOCOL v1.1 (12 Dec 2026): frozen H7 rules and real gated restoration; before any test image is processed
+
+**Frozen from WIDER validation (notebook 16, 12 Dec):**
+- Operating thresholds `configs/frozen/operating_thresholds_v1.json`
+  (SHA-256 8db566671545f8c526e221f8f9d9a1953d9b721634a0292d0de744bb480d3bac):
+  RetinaFace 0.1372, SCRFD 0.2305, YOLO5Face 0.1036.
+- H7 rules `configs/frozen/h7_rules_v1.json`
+  (SHA-256 f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6), fitted exactly as in
+  §10.1 (logistic and depth-2 tree, 6 restorer x detector pairs, 12,715-81,942 labelled candidates each).
+
+**Why v1.1.** The fusion check registered in §10.5 failed for some pairs. On validation, fusion with
+g = 1 everywhere matches the real P3 run (|ΔAP50| mean 0.002, max 0.020), but fusion with g = 1 on
+true faces is below the real P3o run by 0.008-0.154 AP50 on average per pair (max 0.263, SCRFD +
+GFPGAN). When every candidate is restored, invented faces next to real faces change how the real
+faces are detected, and fusion cannot remove that. So fusion is a biased (pessimistic) stand-in for
+"restore only the selected faces".
+
+**Change.** On WIDER test, DARK FACE and ChokePoint the logistic H7 rule is run as real gated
+restoration: arms **P3g_gfpgan** and **P3g_codeformer_0.5** restore only the candidates the frozen
+logistic rule selects (inputs computed in the pipeline exactly as for fitting), then detect. The
+H7 decision rule of §10.1/§10.5 uses P3g. The tree rule and the fusion results are reported as
+descriptive. Nothing else changes. No test image had been processed when this was decided.
+
+**Validation observations (not results; recorded so they cannot be adjusted later).** P1 is a strong
+baseline; P2 helps on s2 blur/noise and low light but not at s4 or under H.264; GFPGAN invents faces
+very often (H 0.39-0.80 per detector, CodeFormer 0.04-0.25); P3o often beats P1 (e.g. SCRFD +
+GFPGAN s4_blur 0.636 vs 0.541); the fitted logistic rules are close to never-restore in-sample; on
+synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
+
+**Compute.** P3g adds roughly 20-25% to the test runs.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -365,6 +396,7 @@ run on any data.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-12 | **Protocol v1.1** (§10.6): operating thresholds and H7 rules frozen from validation; H7 evaluated by real gated restoration (P3g) because the registered fusion check failed | Fusion with true faces up to 0.26 AP50 below real P3o on validation |
 | 2026-12-12 | §10.5 analysis details: operating threshold (1.0 FP/image on P1, val), exact hallucination rate, size scale, H7 for 3 detectors, exact fusion rule | Needed for the analysis notebook; fixed from validation only, before test is scored |
 | 2026-12-11 | Extensions E1-E3 made firm (all three, after the core study; target end of December) | Agreed with Ananya; internship until 10 Jan 2027 |
 | 2026-12-11 | **Protocol v1.0 frozen** (§10.4): three detectors, oracle arms, real-data settings, compute plan | All checks of notebook 11 passed |

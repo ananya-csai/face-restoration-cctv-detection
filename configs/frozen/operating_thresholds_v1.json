@@ -1,0 +1,9 @@
+{
+ "fppi_budget": 1.0,
+ "taus": {
+  "retinaface_r50": 0.1372443586587906,
+  "scrfd_10g": 0.23046930134296417,
+  "yolo5face_m": 0.10360267758369446
+ },
+ "from": "WIDER val P1, 14 conditions"
+}

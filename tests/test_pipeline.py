@@ -1,4 +1,5 @@
 import numpy as np
+from frcd import pipeline
 
 from frcd import pipeline as P
 from frcd.restore import FFHQ_TEMPLATE_512
@@ -101,3 +102,46 @@ def test_oracle_arm_restores_only_true_faces():
     import pytest
     with pytest.raises(ValueError):
         P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, models, arms=("P3o_gfpgan",))
+
+
+def _rules(const=None):
+    e = {"n": 1, "n_pos": 1, "mean": [0, 0, 0], "std": [1, 1, 1]}
+    if const is None:
+        e["logistic"] = {"coef": [-1.0, 0.0, 0.0], "intercept": 3.0}     # restore if log h < 3 (h < 20 px)
+    else:
+        e["constant"] = const
+    return {"rules": {f"{r}|a": dict(e) for r in ("gfpgan", "codeformer_0.5")}}
+
+
+def test_gated_arm_matches_p3_or_p1_for_constant_rules():
+    img = (np.random.default_rng(3).random((120, 160, 3)) * 255).astype(np.uint8)
+
+    class Brighten:
+        def __call__(self, faces, w=0.5, **kw):
+            return [np.clip(f.astype(int) + 60, 0, 255).astype(np.uint8) for f in faces]
+
+    class ScoreByBrightness(StubDet):
+        def detect(self, im, thr):
+            b, k = super().detect(im, thr)
+            b = b.copy(); b[:, 4] = im.mean() / 255.0
+            return b, k
+
+    base = {"esr2": lambda lr: np.repeat(np.repeat(lr, 2, 0), 2, 1), "gfpgan": Brighten(), "codeformer": Brighten()}
+    arms = ("P1", "P3_gfpgan", "P3g_gfpgan", "P3g_codeformer_0.5")
+    on = pipeline.run_image(img, "s2_none", "x", {"a": ScoreByBrightness()}, dict(base, h7_rules=_rules(True)), arms=arms)
+    off = pipeline.run_image(img, "s2_none", "x", {"a": ScoreByBrightness()}, dict(base, h7_rules=_rules(False)), arms=arms)
+    np.testing.assert_allclose(on["dets"][("P3g_gfpgan", "a")], on["dets"][("P3_gfpgan", "a")])
+    np.testing.assert_allclose(off["dets"][("P3g_gfpgan", "a")], off["dets"][("P1", "a")])
+    assert on["gated_n"]["P3g_gfpgan|a"] == 1 and off["gated_n"]["P3g_gfpgan|a"] == 0
+    assert not np.allclose(on["dets"][("P3_gfpgan", "a")][:, 4], on["dets"][("P1", "a")][:, 4])
+
+
+def test_gated_arm_needs_rules_and_uses_box_height():
+    import pytest
+    img = (np.random.default_rng(4).random((120, 160, 3)) * 255).astype(np.uint8)
+    base = {"esr2": lambda lr: np.repeat(np.repeat(lr, 2, 0), 2, 1), "gfpgan": StubRestorer(), "codeformer": StubRestorer()}
+    with pytest.raises(ValueError, match="h7_rules"):
+        pipeline.run_image(img, "s2_none", "x", {"a": StubDet()}, base, arms=("P3g_gfpgan",))
+    c = np.array([[0, 0, 10, 10, .5], [0, 0, 40, 40, .5]], float)          # heights 10 and 40 px
+    assert pipeline.h7_gate(_rules(), "P3g_gfpgan", "a", c, [1.0, 1.0]).tolist() == [True, False]
+    assert pipeline.h7_gate(_rules(), "P3g_codeformer_0.5", "a", c, [1.0, 1.0]).tolist() == [True, False]
