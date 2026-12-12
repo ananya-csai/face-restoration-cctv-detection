@@ -320,6 +320,36 @@ Everything above, plus:
   notebook 13 (real data), 14 (w sweep, DifFace), 16 (analysis). Test metrics are computed
   only in notebook 16, after the H7 rule is committed.
 
+## 10.5 Analysis details (fixed 12 Dec 2026, from validation logs only, before any test image is scored)
+
+These fill in points that §6 and §10.1 left open. Written before the analysis notebook was
+run on any data.
+- **Operating threshold:** one score threshold per detector, tau_d = the lowest threshold at
+  which P1 has at most **1.0 false positive per image**, pooled over the 200 WIDER val images
+  and all 14 conditions. The same tau_d is used for every arm, condition and data set (test,
+  DARK FACE, ChokePoint): recall, precision and FP per image at tau_d. A fixed threshold per
+  detector is what a deployed system has, and it lets restoration-induced false positives
+  show up instead of being absorbed by a new threshold.
+- **Hallucination rate H (per arm, condition, detector):** among background candidates
+  (IoU < 0.3 to every annotated face, ignored faces included) with s_U < tau_d, the share whose
+  score after restoration s_R (highest P3 detection with IoU >= 0.5 to the candidate) is
+  >= tau_d. Defined for the P3 and P3o arms. P0/P1/P2 are compared through FP per image.
+- **Effective face size:** WIDER bins use box height / s (s = 2 or 4); DARK FACE and
+  ChokePoint use the box height itself (no synthetic downscaling). AP75 is reported overall
+  only; ChokePoint AP50 only (v0.6).
+- **H7 for three detectors:** one rule per restorer (GFPGAN, CodeFormer w 0.5) x detector
+  (RetinaFace, SCRFD, YOLO5Face), fitted on the non-Zero-DCE P3 arms of WIDER val, all 14
+  conditions pooled. On LL_ arms the same rule is applied to the LL_ candidates.
+- **H7 detection-level fusion, exact rule:** every detection (P1 and P3, original pixels) is
+  assigned to the candidate whose box contains the detection's centre (if several, the one
+  with the highest IoU); a detection assigned to a candidate with g = 1 is taken from P3, one
+  assigned to a candidate with g = 0 or to no candidate is taken from P1.
+- **H7 decision rule (§10.1):** supported if the logistic or the tree rule keeps >= 80% of the
+  recall gain at tau_d of always-restore (P3) over never-restore (P1), with a lower H than P3,
+  with paired bootstrap CIs on test. On validation the rules are in-sample (reported as such).
+- **Validation is used for:** checking the logs for errors, tau_d, and fitting H7. Validation
+  numbers appear in the paper only as clearly labelled validation results.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -331,6 +361,7 @@ Everything above, plus:
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-12 | §10.5 analysis details: operating threshold (1.0 FP/image on P1, val), exact hallucination rate, size scale, H7 for 3 detectors, exact fusion rule | Needed for the analysis notebook; fixed from validation only, before test is scored |
 | 2026-12-11 | Extensions E1-E3 made firm (all three, after the core study; target end of December) | Agreed with Ananya; internship until 10 Jan 2027 |
 | 2026-12-11 | **Protocol v1.0 frozen** (§10.4): three detectors, oracle arms, real-data settings, compute plan | All checks of notebook 11 passed |
 | 2026-12-10 | Sanity gate run 1 failed (identity control, SCRFD); paste dark-halo bug fixed with replicated borders; gate run 2 required | Notebook 11 did its job before any main run |
