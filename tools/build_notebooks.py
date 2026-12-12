@@ -1429,11 +1429,18 @@ print(f"speed check: {sec['s4_blur']:.1f} s (normal), {sec['s4_lowlight']:.1f} s
 t_run = time.time()
 status, counts = 'finished', {}
 try:
-    counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
-                             SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
-                             HOURS * 3600, gt=GT, meta=META)
-    if counts.get('stopped_early'):
-        status = 'STOPPED at the time limit: run all again to continue'
+    mine = len(study.shard_ids(ids, SHARD, NUM_SHARDS))
+    for attempt in (1, 2):     # pass 2 only redoes images whose saved line was lost (rare, Drive hiccups)
+        counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
+                                 SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
+                                 HOURS * 3600 - (time.time() - t_run), gt=GT, meta=META)
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+        missing = sum(max(mine - study.count_done(OUTD, TAG, c), 0) for c in degrade.CONDITIONS)
+        if not missing:
+            break
+        print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
 except Exception:
     status = 'ERROR: send Claude a screenshot of the text below'
     traceback.print_exc()
@@ -1586,9 +1593,15 @@ try:
         if budget <= 0:
             status = 'STOPPED at the time limit: run all again to continue'
             break
-        counts = study.run_shard(man, root, OUTD, tag, [cond], DET, MODELS, ARMS, SHARD, NUM_SHARDS,
-                                 'own', False, torch.cuda.synchronize, tqdm, budget, gt=gt, meta=META)
-        errors += counts.get('errors', 0)
+        mine = len(study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS))
+        for attempt in (1, 2):  # pass 2 only redoes images whose saved line was lost (rare, Drive hiccups)
+            counts = study.run_shard(man, root, OUTD, tag, [cond], DET, MODELS, ARMS, SHARD, NUM_SHARDS,
+                                     'own', False, torch.cuda.synchronize, tqdm,
+                                     HOURS * 3600 - (time.time() - t_run), gt=gt, meta=META)
+            errors += counts.get('errors', 0)
+            if counts.get('stopped_early') or study.count_done(OUTD, tag, cond) >= mine:
+                break
+            print(f'{tag} pass {attempt}: {mine - study.count_done(OUTD, tag, cond)} images not saved; redoing them')
         if counts.get('stopped_early'):
             status = 'STOPPED at the time limit: run all again to continue'
             break
