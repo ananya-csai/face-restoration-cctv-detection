@@ -385,6 +385,23 @@ synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
 
 **Compute.** P3g adds roughly 20-25% to the test runs.
 
+## 10.7 Notebook 14 details (13 Dec 2026; before it is run)
+
+- **CodeFormer w sweep:** arms P3_codeformer_0.2 and P3_codeformer_0.8 (own candidates, fp32) on the
+  7 s4 conditions of all 600 WIDER test images, 3 detectors; on s4_lowlight also after Zero-DCE
+  (LL_), as for every arm. w = 0.5 comes from notebook 12; candidates are the same (same seeded
+  degradation and detectors).
+- **DifFace:** official code at commit 5c9ab801b2872544b221d4bfdeead7d430af4ed2 and release V1.0
+  weights (SHA-256 recorded in `frcd/difface.py`), run unchanged in a separate process (its
+  `utils`/`models` packages clash with YOLO5Face). Settings of the official aligned-face command:
+  SwinIR estimator, DDIM 250 respaced steps from t = 100, eta 0.5, gamma 0, fp32. Seed per call =
+  hash of the crops (same input gives the same output). Before any image, the wrapper must match the
+  official script on one of DifFace's own example faces (PSNR > 35 dB).
+- **DifFace images:** the 150 WIDER test images with the lowest `stable_seed('difface_subset_v1', id)`,
+  condition s4_blur, arms P3_difface and P3o_difface (P3o added so DifFace has the same oracle
+  comparison as GFPGAN and CodeFormer; it costs little). Compared with the other arms on the same
+  150 images.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -396,6 +413,7 @@ synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-13 | §10.7 notebook 14 details (w sweep, DifFace wrapper, 150-image subset, P3o_difface) | Fixed before notebook 14 is run |
 | 2026-12-12 | **Protocol v1.1** (§10.6): operating thresholds and H7 rules frozen from validation; H7 evaluated by real gated restoration (P3g) because the registered fusion check failed | Fusion with true faces up to 0.26 AP50 below real P3o on validation |
 | 2026-12-12 | §10.5 analysis details: operating threshold (1.0 FP/image on P1, val), exact hallucination rate, size scale, H7 for 3 detectors, exact fusion rule | Needed for the analysis notebook; fixed from validation only, before test is scored |
 | 2026-12-11 | Extensions E1-E3 made firm (all three, after the core study; target end of December) | Agreed with Ananya; internship until 10 Jan 2027 |
