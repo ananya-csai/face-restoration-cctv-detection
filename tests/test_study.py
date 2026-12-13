@@ -98,3 +98,12 @@ def test_half_written_line_does_not_swallow_next_record(tmp_path):
     runlog.append(p, {"image_id": "c", "x": 3})
     assert runlog.done_ids(p) == {"a", "c"}
     assert study.fast_ids(p) == {"a", "c"}
+
+
+def test_count_done_among_this_shards_ids(tmp_path):
+    from frcd import runlog
+    for k, shard in enumerate(("shard0of2", "shard1of2")):
+        for i in range(3):
+            runlog.append(tmp_path / "t" / "c" / f"{shard}.jsonl", {"image_id": f"{shard}_{i}", "x": 1})
+    assert study.count_done(tmp_path, "t", "c") == 6
+    assert study.count_done(tmp_path, "t", "c", ["shard1of2_0", "shard1of2_1", "other"]) == 2

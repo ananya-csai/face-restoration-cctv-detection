@@ -131,11 +131,13 @@ def fast_ids(path: str | Path) -> set:
     return ids
 
 
-def count_done(out_dir: str | Path, tag: str, cond: str) -> int:
+def count_done(out_dir: str | Path, tag: str, cond: str, among=None) -> int:
+    """Images saved for a condition, over all shard files; with `among`, only those ids
+    (use this shard's ids, so other shards' images are not counted as this shard's)."""
     ids = set()
     for p in sorted((Path(out_dir) / tag / cond).glob("shard*.jsonl")):
         ids |= fast_ids(p)
-    return len(ids)
+    return len(ids & set(among)) if among is not None else len(ids)
 
 
 def read_condition(out_dir: str | Path, tag: str, cond: str) -> dict[str, dict]:

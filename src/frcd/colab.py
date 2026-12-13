@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -206,3 +207,15 @@ def get_yolo5face(root: Path = DRIVE, code_dir: Path = Path("/content/yolov5-fac
         w.unlink()
         raise ValueError("YOLO5Face weights failed the SHA-256 check and were deleted; run again")
     return {"code": code_dir, "weights": w, "commit": YOLO5FACE_COMMIT}
+
+
+def get_difface(code_dir: Path = Path("/content/DifFace")) -> Path:
+    """Clone the official DifFace code at the pinned commit and install its light extra
+    packages (omegaconf, einops, timm; Colab has the rest). Weights: frcd.difface."""
+    from .difface import DIFFACE_COMMIT, DIFFACE_REPO
+
+    if not (code_dir / ".git").exists():
+        subprocess.run(["git", "clone", "-q", DIFFACE_REPO, str(code_dir)], check=True)
+    subprocess.run(["git", "-C", str(code_dir), "checkout", "-q", DIFFACE_COMMIT], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "omegaconf", "einops", "timm", "loguru"], check=True)
+    return code_dir

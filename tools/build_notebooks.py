@@ -1424,8 +1424,9 @@ for cond, arms in (('s4_blur', ARMS), ('s4_lowlight', ARMS + tuple('LL_' + a for
     _ = run_image(img, cond, i0, DET, MODELS, arms=arms, sync=torch.cuda.synchronize, gt=GT[i0])
     sec[cond] = time.time() - t0
 per = (12 * sec['s4_blur'] + 2 * sec['s4_lowlight']) / 14
-mine = len(study.shard_ids(ids, SHARD, NUM_SHARDS))
-n_left = sum(max(mine - study.count_done(OUTD, TAG, c), 0) for c in degrade.CONDITIONS)
+MINE = study.shard_ids(ids, SHARD, NUM_SHARDS)
+mine = len(MINE)
+n_left = sum(mine - study.count_done(OUTD, TAG, c, MINE) for c in degrade.CONDITIONS)
 print(f"speed check: {sec['s4_blur']:.1f} s (normal), {sec['s4_lowlight']:.1f} s (low light) per image; "
       f"{n_left} image-conditions left -> about {n_left * per / 3600:.1f} h for this shard (rough); "
       f"GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB")
@@ -1435,7 +1436,8 @@ print(f"speed check: {sec['s4_blur']:.1f} s (normal), {sec['s4_lowlight']:.1f} s
 t_run = time.time()
 status, counts = 'finished', {}
 try:
-    mine = len(study.shard_ids(ids, SHARD, NUM_SHARDS))
+    MINE = study.shard_ids(ids, SHARD, NUM_SHARDS)
+    mine = len(MINE)
     for attempt in (1, 2):     # pass 2 only redoes images whose saved line was lost (rare, Drive hiccups)
         counts = study.run_shard(man, W['images'], OUTD, TAG, degrade.CONDITIONS, DET, MODELS, ARMS,
                                  SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
@@ -1443,7 +1445,7 @@ try:
         if counts.get('stopped_early'):
             status = 'STOPPED at the time limit: run all again to continue'
             break
-        missing = sum(max(mine - study.count_done(OUTD, TAG, c), 0) for c in degrade.CONDITIONS)
+        missing = sum(mine - study.count_done(OUTD, TAG, c, MINE) for c in degrade.CONDITIONS)
         if not missing:
             break
         print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
@@ -1588,8 +1590,8 @@ for k, (cond, (iid, path, gt)) in enumerate(first.items()):
     sec[cond] = time.time() - t0
 left_h = 0.0
 for tag, man, root, gt, cond in JOBS:
-    mine = len(study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS))
-    left_h += max(mine - study.count_done(OUTD, tag, cond), 0) * sec[cond] / 3600
+    MINE = study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS)
+    left_h += (len(MINE) - study.count_done(OUTD, tag, cond, MINE)) * sec[cond] / 3600
 print('speed check: ' + ', '.join(f'{c} {s:.1f} s/image' for c, s in sec.items()) +
       f'; about {left_h:.1f} h left for this shard (rough); '
       f'GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB')
@@ -1604,15 +1606,16 @@ try:
         if budget <= 0:
             status = 'STOPPED at the time limit: run all again to continue'
             break
-        mine = len(study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS))
+        MINE = study.shard_ids(man.image_id.tolist(), SHARD, NUM_SHARDS)
+        mine = len(MINE)
         for attempt in (1, 2):  # pass 2 only redoes images whose saved line was lost (rare, Drive hiccups)
             counts = study.run_shard(man, root, OUTD, tag, [cond], DET, MODELS, ARMS, SHARD, NUM_SHARDS,
                                      'own', False, torch.cuda.synchronize, tqdm,
                                      HOURS * 3600 - (time.time() - t_run), gt=gt, meta=META)
             errors += counts.get('errors', 0)
-            if counts.get('stopped_early') or study.count_done(OUTD, tag, cond) >= mine:
+            if counts.get('stopped_early') or study.count_done(OUTD, tag, cond, MINE) >= mine:
                 break
-            print(f'{tag} pass {attempt}: {mine - study.count_done(OUTD, tag, cond)} images not saved; redoing them')
+            print(f'{tag} pass {attempt}: {mine - study.count_done(OUTD, tag, cond, MINE)} images not saved; redoing them')
         if counts.get('stopped_early'):
             status = 'STOPPED at the time limit: run all again to continue'
             break
@@ -1630,6 +1633,165 @@ print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped becau
 display(prog)
 print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'images')
 print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
+'''),
+]
+
+# --------------------------------------------------------------------------- 14
+NB["14_extra_restorers.ipynb"] = [
+    md('''
+# 14 — Extra restorers on WIDER test (protocol v1.1, DECISIONS 10.4)
+
+Two parts, chosen in the Settings cell:
+- **`PART = 'wsweep'`**: CodeFormer with fidelity weight **w = 0.2 and 0.8** (w = 0.5 is in notebook 12)
+  on the 7 x4 conditions of the 600 WIDER test images, 3 detectors (for H5: do face priors invent
+  more faces as w falls?). About 6-8 h on L4.
+- **`PART = 'difface'`**: the diffusion restorer **DifFace** on 150 WIDER test images, condition s4_blur,
+  own candidates (P3) and true faces only (P3o). Official code and weights (pinned), run in a separate
+  process. Before any image, a check compares our wrapper with the official script on one of
+  DifFace's own example faces. About 4-5 h on L4.
+
+Same safety as notebooks 12-13 (saved after every image, resumable, second pass for lost lines,
+summary and auto-disconnect). No accuracy is computed here.
+Send Claude: (difface) the check line, the speed-check line and the final STATUS block.
+'''),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+PART = 'wsweep'          # 'wsweep' first, then 'difface'
+SHARD, NUM_SHARDS = 0, 1
+HOURS = 20
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data, detectors and the restorer(s) for this part (about 5-10 minutes)
+!pip install -q thop seaborn
+import json, subprocess, sys, time, traceback, shutil, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, restore, runlog, study, wider_official
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+assert PART in ('wsweep', 'difface') and 0 <= SHARD < NUM_SHARDS
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+test_ids = sorted(sub[sub.split == 'test'].image_id)
+assert len(test_ids) == 600
+if PART == 'wsweep':
+    ids = test_ids
+    CONDS = [c for c in degrade.CONDITIONS if c.startswith('s4_')]
+    ARMS = ('P3_codeformer_0.2', 'P3_codeformer_0.8')
+    TAG = 'wider_test_wsweep'
+else:
+    ids = sorted(sorted(test_ids, key=lambda i: datasets.stable_seed('difface_subset_v1', i))[:150])
+    CONDS = ['s4_blur']
+    ARMS = ('P3_difface', 'P3o_difface')
+    TAG = 'wider_test_difface'
+missing = [i for i in ids if not (W['images'] / FILES[i]).exists()]
+assert not missing, f'{len(missing)} images missing, e.g. {missing[:3]}'
+man = pd.DataFrame({'image_id': ids, 'file': [FILES[i] for i in ids]})
+OUTD = dirs['outputs'] / 'study_v1'
+(OUTD / TAG).mkdir(parents=True, exist_ok=True)
+man.to_csv(OUTD / TAG / 'images.csv', index=False)
+print(PART, len(man), 'images x', len(CONDS), 'conditions; shard', SHARD, 'of', NUM_SHARDS)
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True)
+       for n in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')}
+if PART == 'wsweep':
+    MODELS = {'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+              'zerodce': restore.ZeroDCE(dirs['weights'])}
+else:
+    from frcd.difface import DifFaceRestorer, DIFFACE_COMMIT
+    REPO_DF = colab.get_difface()
+    MODELS = {'difface': DifFaceRestorer(REPO_DF, dirs['weights'])}
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'v1.1', 'part': PART, 'face_restorers_fp16': False,
+        'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+if PART == 'difface':
+    META['difface_commit'] = DIFFACE_COMMIT
+print('ready:', ARMS)
+'''),
+    code(r'''
+# DifFace only: our wrapper must reproduce the official script on one of DifFace's own example faces
+if PART == 'difface':
+    wd = MODELS['difface'].weights
+    for sub_dir, name in (('diffusion', 'iddpm_ffhq512_ema500000.pth'), ('estimator', 'swinir_restoration512_L1.pth')):
+        dst = REPO_DF / 'weights' / sub_dir / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            dst.symlink_to(wd[name])
+    face = sorted((REPO_DF / 'testdata' / 'cropped_faces').glob('*.png'))[0]
+    chk_in, chk_out = Path('/content/difface_check_in'), Path('/content/difface_check_out')
+    shutil.rmtree(chk_in, ignore_errors=True); shutil.rmtree(chk_out, ignore_errors=True)
+    chk_in.mkdir(); shutil.copy(face, chk_in / face.name)
+    r = subprocess.run([sys.executable, 'inference_difface.py', '-i', str(chk_in), '-o', str(chk_out),
+                        '--task', 'restoration', '--eta', '0.5', '--aligned'], cwd=REPO_DF, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-3000:]
+    official = cv2.imread(str(chk_out / 'restored_faces' / face.name))
+    ours = MODELS['difface']([cv2.imread(str(face))], seed=None)[0]     # first call: same random state as the script
+    psnr = cv2.PSNR(official, ours)
+    print(f'DifFace check: wrapper vs official script PSNR = {psnr:.1f} dB (needs > 35)')
+    assert psnr > 35, 'DifFace wrapper does not match the official script: send Claude a screenshot'
+else:
+    print('no check needed for this part')
+'''),
+    code(r'''
+# Speed check (about 2 minutes; nothing is saved)
+i0 = man.image_id.iloc[0]
+img = cv2.imread(str(W['images'] / man.file.iloc[0]))
+cond0 = CONDS[0]
+_ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, gt=GT[i0])      # warm-up, not timed
+torch.cuda.reset_peak_memory_stats()
+t0 = time.time()
+_ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize, gt=GT[i0])
+per = time.time() - t0
+MINE = study.shard_ids(ids, SHARD, NUM_SHARDS)
+mine = len(MINE)
+n_left = sum(mine - study.count_done(OUTD, TAG, c, MINE) for c in CONDS)
+print(f'speed check: {per:.1f} s per image; {n_left} image-conditions left -> about {n_left * per / 3600:.1f} h '
+      f'for this shard (rough); GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB')
+'''),
+    code(r'''
+# The real run. When it ends it prints a summary, saves the progress table and disconnects.
+t_run = time.time()
+status, counts = 'finished', {}
+try:
+    for attempt in (1, 2):     # pass 2 only redoes images whose saved line was lost (rare, Drive hiccups)
+        counts = study.run_shard(man, W['images'], OUTD, TAG, CONDS, DET, MODELS, ARMS,
+                                 SHARD, NUM_SHARDS, 'own', False, torch.cuda.synchronize, tqdm,
+                                 HOURS * 3600 - (time.time() - t_run), gt=GT, meta=META)
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+        missing = sum(mine - study.count_done(OUTD, TAG, c, MINE) for c in CONDS)
+        if not missing:
+            break
+        print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+prog = study.progress_table(OUTD, TAG, CONDS, len(man))
+prog.to_csv(OUTD / TAG / f'progress_shard{SHARD}of{NUM_SHARDS}.csv', index=False)
+print('=' * 70)
+print('STATUS:', status, '| part:', PART)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {counts.get("errors", 0)}')
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+print('=' * 70)
+if PART == 'difface':
+    MODELS['difface'].close()
 if AUTO_DISCONNECT:
     from google.colab import runtime
     runtime.unassign()
