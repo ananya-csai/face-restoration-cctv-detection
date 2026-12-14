@@ -402,6 +402,44 @@ synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
   comparison as GFPGAN and CodeFormer; it costs little). Compared with the other arms on the same
   150 images.
 
+## 10.8 Test analysis plan (14 Dec 2026; written before any test metric is computed)
+
+All comparisons are paired over the same images; 1,000 bootstrap resamples (seed 0) of images;
+95% percentile CIs; two-sided bootstrap p-values; margin ±0.01 AP (§6). "Help" = CI entirely
+above +0.01; "harm" = CI entirely below -0.01; otherwise "no practical difference". Restoration
+arms R = {P2, P3_gfpgan, P3_codeformer_0.5}. Detectors: all three. Conditions: the 14 WIDER
+conditions (600 test images).
+- **H1** (family of 3 arms x 14 conditions x 3 detectors = 126 tests, Holm): ΔAP50(R - P0).
+  Supported if no arm x detector shows Holm-significant "help" in all 14 conditions.
+- **Size vs detail (main table; family D, 126 tests, Holm):** ΔAP50(R - P1), i.e. what the
+  restorer adds beyond plain bicubic upscaling to the same size. Also ΔAP50(P1 - P0) (size alone).
+- **H2:** per condition x detector where the CI of ΔAP50(P2 - P0) is above 0: share =
+  ΔAP50(P1 - P0) / ΔAP50(P2 - P0) with bootstrap CI; "P1 captures most of the gain" if the share's
+  CI lower bound >= 0.5. Other cells: "not applicable", counted.
+- **H3:** ΔAP50(R - P0) and ΔAP50(R - P1) per effective-height bin (<8, 8-16, 16-32, >=32 px), Holm
+  within each bin.
+- **H4:** for each arm x detector, mean ΔAP50(R - P1) over the compression and low-light conditions
+  (h264, lowlight at s2 and s4) minus the mean over the blur/downscale conditions (none, blur,
+  motion at s2 and s4), bootstrap CI. Supported if the CI is below 0 for most of the 9 arm x
+  detector pairs. ΔAP vs P1 is used because H4 is about the restoration step itself.
+- **H5:** hallucination rate H (§10.5) of each P3 arm with bootstrap CI over images, and
+  ΔFP/image (P3 - P1) at the operating thresholds. Trend in w (CodeFormer 0.2 / 0.5 / 0.8, s4
+  conditions, notebook 14): paired CIs of H(0.2) - H(0.5) and H(0.5) - H(0.8); supported if both
+  > 0 in most condition x detector cells.
+- **H6:** needs image-quality metrics on restored images, which the runs did not save; a separate
+  small quality notebook (PSNR/SSIM/LPIPS on face regions vs the original image, plus the
+  negative-control patches of §6) will be specified and committed before it is run.
+- **H7 (v1.1):** at the operating threshold, recall share = (R(P3g) - R(P1)) / (R(P3) - R(P1)) and
+  ΔH = H(P3g) - H(P3), bootstrap CIs, per restorer x condition x detector. Applicable where the
+  CI of R(P3) - R(P1) is above 0. Supported if, in most applicable cells, the share's CI lower
+  bound >= 0.8 and the CI of ΔH is below 0. Also reported: AP50 of P3g vs P1, P3, P3o, and the
+  fusion (logistic, tree) results as descriptive.
+- **Real data:** the same ΔAP tables (DARK FACE with LL arms and size bins by box height;
+  ChokePoint AP50 only), descriptive, no refitting of anything.
+- **Bootstrap AP with resampling weights:** a resample is a vector of image multiplicities; AP is
+  computed with weighted cumulative TP/FP. With all weights 1 it equals our AP exactly (tested).
+- **Timing:** median ms per image per arm from the logs (GPU recorded per run).
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -413,6 +451,7 @@ synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
 | 2026-12-08 | Licences confirmed (facexlib, DifFace, Zero-DCE and all first-baseline items) | `docs/licences.md` |
 | 2026-12-08 | Notebook-02 gate "val AP50 ≥ 0.75" replaced by the official-protocol RetinaFace check; our-protocol numbers reported without a threshold; clean baseline scores only the 200 val images with our protocol | The 0.75 value had no basis and our protocol scores faces the official one ignores; test images stay unopened under our protocol |
 | 2026-12-08 | Proposed v0.3 changes listed in §9 | Found in the pre-run audit |
+| 2026-12-14 | §10.8 test analysis plan (families, Holm, H2-H7 decision details, H6 needs a quality notebook) | Written before any test metric is computed |
 | 2026-12-13 | §10.7 notebook 14 details (w sweep, DifFace wrapper, 150-image subset, P3o_difface) | Fixed before notebook 14 is run |
 | 2026-12-12 | **Protocol v1.1** (§10.6): operating thresholds and H7 rules frozen from validation; H7 evaluated by real gated restoration (P3g) because the registered fusion check failed | Fusion with true faces up to 0.26 AP50 below real P3o on validation |
 | 2026-12-12 | §10.5 analysis details: operating threshold (1.0 FP/image on P1, val), exact hallucination rate, size scale, H7 for 3 detectors, exact fusion rule | Needed for the analysis notebook; fixed from validation only, before test is scored |
