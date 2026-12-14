@@ -1940,6 +1940,210 @@ print('\nfiles in', OUTA, ':', sorted(p.name for p in OUTA.iterdir()))
 '''),
 ]
 
+# --------------------------------------------------------------------------- 16b
+NB["16b_analysis_test.ipynb"] = [
+    md('''
+# 16b — Analysis of the test runs (no GPU needed): the results for the paper
+
+Follows the plan fixed in DECISIONS 10.8 (written before any test metric was computed), with the
+operating thresholds and H7 rules frozen from validation (10.6). Reads the logs of notebooks 12
+(WIDER test), 13 (DARK FACE and ChokePoint test) and, if present, 14 (CodeFormer w sweep, DifFace).
+
+Computes: AP50 (overall and by face size), AP75, recall / precision / false positives at the
+operating thresholds, the hallucination rate, timing, and paired bootstrap comparisons
+(1,000 resamples, 95% CIs, Holm within each family) for H1-H5 and H7.
+
+**How to run:** Runtime type **CPU + High-RAM** (no GPU units). **Run all.** About 30-60 minutes.
+Sections whose logs do not exist yet are skipped and say so; run the notebook again later to fill them.
+Send Claude: screenshots of the SUMMARY cell. All tables are saved in Drive `outputs/analysis_v1/test`.
+'''),
+    BOOT,
+    code(r'''
+!pip install -q -e . --no-deps
+'''),
+    code(r'''
+import json, hashlib, time, zipfile, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import analysis as A, colab, datasets, degrade, evaluate as E, stats as S, study, wider_official
+from frcd import testanalysis as T, chokepoint as cp
+
+N_BOOT = 1000
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUTT = dirs['outputs'] / 'analysis_v1' / 'test'
+OUTT.mkdir(parents=True, exist_ok=True)
+TAU_FILE = 'configs/frozen/operating_thresholds_v1.json'
+assert hashlib.sha256(open(TAU_FILE, 'rb').read()).hexdigest() == '8db566671545f8c526e221f8f9d9a1953d9b721634a0292d0de744bb480d3bac'
+TAUS = json.load(open(TAU_FILE))['taus']
+print('frozen operating thresholds:', TAUS)
+
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_val')
+recs_gt = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_val_bbx_gt.txt')
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs_gt, gt_off, 'hard'))
+GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs_gt}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+IDS = sorted(sub[sub.split == 'test'].image_id)
+assert len(IDS) == 600
+W = S.resample_weights(len(IDS), N_BOOT)
+print('WIDER test images:', len(IDS), '| scored faces:', sum(int((~GT[i][1]).sum()) for i in IDS))
+'''),
+    code(r'''
+# 1. WIDER test: completeness, records, point metrics, bootstrap caches, candidates, timing (about 20-40 min)
+t0 = time.time()
+need = [f'{a}|{d}' for a in T.CORE for d in T.DETS]
+POINT, CACHE, RECS_ALL, CAND, TIMING = [], {}, {}, [], []
+for cond in degrade.CONDITIONS:
+    recs = study.read_condition(OUTD, 'wider_test', cond)
+    miss = [i for i in IDS if i not in recs]
+    assert not miss, f'{cond}: {len(miss)} test images missing in the logs'
+    recs = {i: recs[i] for i in IDS}
+    bad = [i for i in IDS if not set(need) <= set(recs[i]['dets'])]
+    assert not bad, f'{cond}: {len(bad)} records miss some pipelines'
+    keys = A.keys_of(recs)
+    R = T.condition_records(recs, GT, IDS, cond, keys)
+    POINT.append(T.point_table(R, cond, TAUS))
+    CACHE[cond] = T.boot_cache({k: v for k, v in R.items() if k[0] in need}, W)
+    RECS_ALL[cond] = {k: v for k, v in R.items() if k[1] == 'all'}
+    CAND.append(A.candidate_table(recs, GT, cond))
+    TIMING.append(T.timing_table(recs, cond))
+    print(f'{cond:12s} keys {len(keys)}  ({time.time() - t0:.0f} s)')
+    del recs, R
+POINT = pd.concat(POINT, ignore_index=True); CAND = pd.concat(CAND, ignore_index=True); TIMING = pd.concat(TIMING, ignore_index=True)
+POINT.to_csv(OUTT / 'wider_test_metrics.csv', index=False)
+TIMING.to_csv(OUTT / 'timing_ms.csv', index=False)
+print('logs complete: 14 conditions x 600 images, all 9 pipelines x 3 detectors')
+'''),
+    code(r'''
+# 2. Comparisons with CIs and Holm: H1 (vs P0), size vs detail (vs P1), size alone (P1 vs P0), H3 (by face size)
+rows = []
+for cond in degrade.CONDITIONS:
+    c = CACHE[cond]
+    rows += T.comparisons(c, cond, [('P0', a) for a in T.R_ARMS], family='H1')
+    rows += T.comparisons(c, cond, [('P1', a) for a in T.R_ARMS + ('P3o_gfpgan', 'P3o_codeformer_0.5', 'P3g_gfpgan', 'P3g_codeformer_0.5')], family='D')
+    rows += T.comparisons(c, cond, [('P0', 'P1')], family='size')
+    rows += T.comparisons(c, cond, [('P0', a) for a in T.R_ARMS] + [('P1', a) for a in T.R_ARMS], parts=T.BINS, family='H3')
+CMP = T.add_holm(pd.DataFrame(rows))
+CMP.to_csv(OUTT / 'wider_test_comparisons.csv', index=False)
+H1 = T.h1_verdict(CMP[(CMP.family == 'H1') & (CMP.part == 'all')])
+H2 = T.h2_table(CACHE); H4 = T.h4_table(CACHE)
+HAL = T.per_image_hallucination(CAND, IDS, TAUS)
+H5 = T.h5_table(HAL, W, RECS_ALL, TAUS); H7 = T.h7_table(RECS_ALL, HAL, W, TAUS)
+for name, df in (('h1', H1), ('h2', H2), ('h4', H4), ('h5', H5), ('h7', H7)):
+    df.to_csv(OUTT / f'{name}.csv', index=False)
+print('saved comparisons, h1, h2, h4, h5, h7')
+'''),
+    code(r'''
+# 3. Notebook 14 parts, if their logs exist: CodeFormer w sweep (H5 trend) and DifFace
+WS = None
+if (OUTD / 'wider_test_wsweep').exists():
+    cw, rows, pts = [], [], []
+    for cond in [c for c in degrade.CONDITIONS if c.startswith('s4_')]:
+        recs = study.read_condition(OUTD, 'wider_test_wsweep', cond)
+        if set(IDS) - set(recs):
+            print(f'w sweep {cond}: incomplete ({len(recs)} of 600), skipped'); continue
+        recs = {i: recs[i] for i in IDS}
+        R = T.condition_records(recs, GT, IDS, cond, A.keys_of(recs), bins=())
+        pts.append(T.point_table(R, cond, TAUS))
+        c = T.boot_cache(R, W)
+        rows += T.comparisons(c, cond, [('P1', 'P3_codeformer_0.2'), ('P1', 'P3_codeformer_0.8')], family='wsweep')
+        cw.append(A.candidate_table(recs, GT, cond))
+    if cw:
+        HALW = {**HAL, **T.per_image_hallucination(pd.concat(cw, ignore_index=True), IDS, TAUS)}
+        WS = T.h5_trend(HALW, W)
+        WS.to_csv(OUTT / 'h5_wsweep_trend.csv', index=False)
+        pd.concat(pts).to_csv(OUTT / 'wsweep_metrics.csv', index=False)
+        pd.DataFrame(rows).to_csv(OUTT / 'wsweep_comparisons.csv', index=False)
+        print('w sweep done')
+else:
+    print('w sweep logs not found yet (notebook 14, PART = wsweep): skipped')
+DFC = None
+if (OUTD / 'wider_test_difface').exists():
+    ids150 = sorted(pd.read_csv(OUTD / 'wider_test_difface' / 'images.csv').image_id)
+    recs = study.read_condition(OUTD, 'wider_test_difface', 's4_blur')
+    if len(set(ids150) & set(recs)) == 150:
+        main = study.read_condition(OUTD, 'wider_test', 's4_blur')
+        merged = {i: {**main[i], 'dets': {**main[i]['dets'], **recs[i]['dets']}} for i in ids150}
+        W150 = S.resample_weights(150, N_BOOT)
+        R = T.condition_records(merged, GT, ids150, 's4_blur', A.keys_of(merged), bins=())
+        c = T.boot_cache(R, W150)
+        DFC = pd.DataFrame(T.comparisons(c, 's4_blur', [('P1', a) for a in ('P3_difface', 'P3o_difface', 'P3_gfpgan', 'P3_codeformer_0.5', 'P2')], family='difface'))
+        T.point_table(R, 's4_blur', TAUS).to_csv(OUTT / 'difface_metrics.csv', index=False)
+        DFC.to_csv(OUTT / 'difface_comparisons.csv', index=False)
+        print('DifFace done (150 images)')
+    else:
+        print('DifFace logs incomplete: skipped')
+else:
+    print('DifFace logs not found yet (notebook 14, PART = difface): skipped')
+'''),
+    code(r'''
+# 4. Real data (notebook 13 test logs): DARK FACE and ChokePoint, descriptive with CIs
+REAL = []
+A_ = dirs['outputs'] / 'chokepoint_annot'
+jobs = []
+if (OUTD / 'chokepoint_test').exists():
+    FIN = Path('/content/final_v1_labels')
+    if not FIN.exists():
+        with zipfile.ZipFile(A_ / 'final_v1' / 'labels_final_v1.zip') as z:
+            z.extractall(FIN)
+    gtc = pd.read_csv(A_ / 'final_v1' / 'gt_final_v1.csv')
+    CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in cp.load_reviewed(FIN, gtc)}
+    jobs.append(('chokepoint_test', 'real_s2', sorted(gtc[gtc.split == 'test'].image.str[:-4]), CGT, ()))
+if (OUTD / 'darkface_test').exists():
+    DF = colab.darkface_local()
+    DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in datasets.load_darkface(DF['images'], DF['labels'])}
+    dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+    jobs.append(('darkface_test', 'real_lowlight_s2', sorted(dsub[dsub.split == 'test'].image_id), DGT, T.BINS))
+RPOINT, RCMP = [], []
+for tag, cond, ids, gt, bins in jobs:
+    recs = study.read_condition(OUTD, tag, cond)
+    if set(ids) - set(recs):
+        print(f'{tag}: incomplete ({len(set(ids) & set(recs))} of {len(ids)}), skipped'); continue
+    recs = {i: recs[i] for i in ids}
+    Wr = S.resample_weights(len(ids), N_BOOT)
+    R = T.condition_records(recs, gt, ids, cond, A.keys_of(recs), bins=bins)
+    RPOINT.append(T.point_table(R, cond, TAUS).assign(data=tag))
+    c = T.boot_cache(R, Wr, parts=('all',) + bins)
+    pairs = [('P0', a) for a in ('P1',) + T.R_ARMS] + [('P1', a) for a in T.R_ARMS + ('P3o_gfpgan', 'P3o_codeformer_0.5', 'P3g_gfpgan', 'P3g_codeformer_0.5')]
+    if 'lowlight' in cond:
+        pairs += [(a, 'LL_' + a) for a in T.CORE] + [('P1', 'LL_' + a) for a in ('P1',) + T.R_ARMS]
+    RCMP += [dict(r, data=tag) for r in T.comparisons(c, cond, pairs, parts=('all',) + bins, family='real')]
+    print(f'{tag}: {len(ids)} images done')
+if RPOINT:
+    pd.concat(RPOINT).to_csv(OUTT / 'real_test_metrics.csv', index=False)
+    pd.DataFrame(RCMP).to_csv(OUTT / 'real_test_comparisons.csv', index=False)
+else:
+    print('no real-data test logs yet (notebook 13)')
+'''),
+    code(r'''
+# SUMMARY (send Claude screenshots of this output)
+pd.set_option('display.width', 250); pd.set_option('display.max_columns', 30)
+arms = list(T.CORE)
+for det in T.DETS:
+    t = POINT[(POINT.det == det) & POINT.arm.isin(arms)].pivot(index='cond', columns='arm', values='ap50')[arms]
+    print(f'\nAP50, WIDER test, {det}'); display(t.loc[degrade.CONDITIONS].round(3))
+d = CMP[(CMP.family == 'D') & (CMP.part == 'all') & CMP.arm.isin(T.R_ARMS)]
+print('\nWhat the restorer adds beyond bicubic (ΔAP50 vs P1): verdict counts over 14 conditions')
+display(d.groupby(['det', 'arm']).verdict.value_counts().unstack(fill_value=0))
+print('\nH1: conditions where the arm helps (Holm, beyond ±0.01) vs P0'); display(H1)
+print('\nH2: P1 captures most of the learned-SR gain (applicable cells only)')
+display(H2.groupby('det').agg(applicable=('applicable', 'sum'), p1_captures_most=('p1_captures_most', 'sum')))
+print('\nH4: restoration helps less under compression/low light'); display(H4.round(3))
+print('\nH5: hallucination rate H, mean over conditions'); display(H5[H5.pre == 'none'].groupby(['arm', 'det']).H.mean().unstack().round(3))
+if WS is not None:
+    print('\nH5 trend in CodeFormer w (cells with H(0.2) > H(0.5) > H(0.8), both CIs > 0)'); display(WS.groupby('det').monotonic.agg(['sum', 'size']))
+print('\nH7: applicable cells and how many support the gated rule')
+display(H7.groupby(['restorer', 'det']).agg(cells=('cond', 'size'), applicable=('applicable', 'sum'),
+                                            supported=('supported', lambda x: int(np.nansum(x.astype(float))))))
+if RPOINT:
+    rp = pd.concat(RPOINT)
+    print('\nReal data AP50'); display(rp[rp.arm.isin(arms + ['LL_' + a for a in arms])].pivot_table(index=['data', 'arm'], columns='det', values='ap50').round(3))
+if DFC is not None:
+    print('\nDifFace (150 images, s4_blur): ΔAP50 vs P1'); display(DFC[['det', 'arm', 'diff', 'lo', 'hi', 'verdict']].round(3))
+print('\nfiles in', OUTT, ':', sorted(p.name for p in OUTT.iterdir()))
+'''),
+]
+
 # --------------------------------------------------------------------------- 09
 NB["09_pilot.ipynb"] = [
     md("""
