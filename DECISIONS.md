@@ -22,6 +22,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
+| 2026-12-15 | §10.9 plan after the first test analysis: P4 off-the-shelf pipelines and ChokePoint x4 (post-hoc), quality notebook (H6, negative control, low-light realism), exact E1/E2/E3 designs, final analysis 16c | Address the weak points found in the test results; designs fixed before they touch test images |
 | RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | MIT (facexlib and Pytorch_Retinaface); weights trained on WIDER FACE |
 | SCRFD-10GF | insightface 2.1, `det_10g.onnx` from the buffalo_l pack | Non-commercial research only |
 
@@ -439,6 +440,102 @@ conditions (600 test images).
 - **Bootstrap AP with resampling weights:** a resample is a vector of image multiplicities; AP is
   computed with weighted cumulative TP/FP. With all weights 1 it equals our AP exactly (tested).
 - **Timing:** median ms per image per arm from the logs (GPU recorded per run).
+
+## 10.9 Plan after the first test analysis (15 Dec 2026; before any item below touches test images)
+
+Written after notebook 16b (test results of §10.8). Nothing in §10.4-10.8 changes, and no frozen
+file is refitted. Items A and B are **post-hoc**: they were added after the test results were
+seen, and the paper reports them as robustness checks added after the main analysis. E1-E3 were
+planned before any test run (§10.3); their exact designs are fixed here, before they touch test
+images. Every new rule or threshold is frozen into `configs/frozen/` (with SHA-256) before it is
+applied to test data.
+
+**A. Off-the-shelf restoration pipelines, arms P4 (post-hoc).** Answers the objection that face
+restoration was applied in an unusual way (on the detector's own candidates). P4_gfpgan: the
+official GFPGAN v1.4 whole-image pipeline (`GFPGANer`, its own facexlib RetinaFace face finder,
+upscale = s, background by Real-ESRGAN x2plus as in the official script, other options at the
+script defaults). P4_codeformer: the official CodeFormer script settings (w = 0.5, face finder
+retinaface_resnet50, background Real-ESRGAN x2plus, face_upsample off, other options default).
+The restored image does not depend on the detector, so it is computed once and given to all three
+detectors. Data: WIDER test (14 conditions; LL_ after Zero-DCE on low-light conditions), ChokePoint
+real_s2 and real_s4, DARK FACE. Analysis: ΔAP50 vs P1 and vs P2, own Holm family
+(2 arms x 14 conditions x 3 detectors = 84 tests), plus FP/image at the frozen thresholds.
+
+**B. ChokePoint at x4, condition real_s4 (post-hoc).** At real_s2 almost every arm reaches
+AP50 ≈ 1, so differences cannot show. Each ChokePoint test frame is downscaled x4
+(cv2.INTER_AREA), nothing else; all real_s2 arms run with s = 4 (P0, P1, P2 with Real-ESRGAN x4,
+P3, P3o, P3g, P4); frozen thresholds and rules unchanged; size bins by box height / 4; AP50 only,
+bootstrap as for real_s2. DARK FACE is not shrunk (median face height is already 11 px).
+
+**C. Notebook 15: image quality (H6), negative control, low-light realism.**
+- Images: 100 WIDER test images (lowest `stable_seed('quality_subset_v1', id)`), all 14
+  conditions; arms P1, P2, P3_gfpgan, P3_codeformer_0.5 (per detector, as in the main runs), P4.
+- Metrics against the original image: PSNR, SSIM, LPIPS (AlexNet) on the scored face boxes
+  (enlarged x1.2, faces >= 8 px effective height) and on the whole image. NIQE on DARK FACE and
+  ChokePoint outputs (no reference there).
+- H6 (§7): per detector, Spearman rho over the arm x condition cells between mean face-region
+  quality and ΔAP50(arm - P1) of the full 600-image test run. Supported if |rho| < 0.5 for most
+  of the 3 metrics x 3 detectors; bootstrap CIs over cells reported.
+- Negative control (§6): 600 random background boxes (IoU 0 with every face, ignored faces
+  included; height 16-64 px on the bicubic image; one per image-condition at s4, seeded) are
+  restored with a canonical five-point face template as landmarks; hit rate = share where the
+  detector then scores >= its frozen threshold at that box (IoU >= 0.5).
+- Low-light realism (descriptive): mean luminance and estimated noise sigma
+  (skimage `estimate_sigma`) of our s2_lowlight / s4_lowlight images vs DARK FACE test images.
+
+**D. E1 invented-face check (no training, computed from logs).** Arm P3e1 (and the same filter
+on P3g, P4 and P3e): a detection of a restored image is kept only if a P1 detection with IoU >= 0.5
+(original-image coordinates) has score >= f; otherwise it is removed. f per restorer x detector
+is chosen on WIDER val (non-LL P3 arms, 14 conditions pooled) from {0.02, 0.05, 0.1, 0.2, 0.3, 0.5}
+by the highest mean AP50 (ties: smaller f), frozen to `configs/frozen/e1_floors_v1.json`. Landmark
+agreement is not used (the logs keep boxes and scores only). E1 can only remove detections:
+expected effect is fewer invented faces, never more recall than P3.
+
+**E. E2 degradation-aware fine-tuning.**
+- Detectors: RetinaFace-R50 (facexlib network = Pytorch_Retinaface; that repo's MultiBox loss)
+  and YOLO5Face-m (pinned clibdev commit, its `train.py`). SCRFD-10GF is fine-tuned only if its
+  official training stack (mmdet 2.x, mmcv-full 1.x) installs on Colab within one 2-hour
+  attempt; otherwise not, stated as a limitation (we use its released ONNX weights).
+- Training data: WIDER FACE **train** only (12,880 images). Built once (notebook 18a, CPU):
+  per image, with probability 0.15 clean, otherwise one of the 14 conditions uniformly
+  (seed `stable_seed('e2_train_v1', id)`), degraded with `frcd.degrade` and bicubic-upscaled x s
+  back to the original size (the P1 input form); saved as JPEG quality 95. Boxes = WIDER train labels.
+- Training: from the same pretrained weights; each repo's fine-tuning defaults with learning rate
+  0.1 x its from-scratch value; seed 0; number of epochs = what fits about 4 L4-hours per
+  detector, fixed from a speed check before any evaluation; the last checkpoint is used (no
+  checkpoint selection on val or test).
+- Evaluation: arm E2 = fine-tuned detector on the P1 input (LL_E2 after Zero-DCE on low-light
+  conditions). Operating threshold of each fine-tuned detector by the §10.5 rule on WIDER val.
+  WIDER test (14 conditions), ChokePoint real_s2/real_s4, DARK FACE. Main comparisons: E2 vs P1
+  (same input, pretrained vs fine-tuned) and E2 vs P2, P3, P3o; own Holm family.
+
+**F. E3 learned restore-or-not gate.**
+- Label: true face (IoU >= 0.5 to a WIDER face) = 1, background (IoU < 0.3 to every face,
+  ignored included) = 0, others left out. This differs from the H7 label ("did restoring help")
+  because the oracle results show that restoring true faces is what gives the gain, and the H7
+  label would need restoration of every training candidate.
+- Training data: candidates (score >= 0.05, at most 100) of each pretrained detector on the E2
+  training images (WIDER train only). Model: one small CNN per detector (3 conv blocks of
+  16/32/64 channels + global pooling) on the RGB candidate crop (box x1.5, resized to 32x32),
+  joined with the three H7 inputs (log h, s_U, blur); class-balanced loss, Adam, 10 epochs,
+  seed 0, last checkpoint.
+- Threshold: on WIDER val candidates (non-LL, 14 conditions), the highest threshold at which at
+  least 90% of true-face candidates are selected. Weights + thresholds frozen to
+  `configs/frozen/e3_gate_v1.json` before test.
+- Arms P3e_gfpgan and P3e_codeformer_0.5: restore only the candidates the gate selects, then
+  detect (exactly as P3g). WIDER test 14 conditions (+LL_), ChokePoint real_s2/real_s4, DARK FACE.
+- Analysis: the H7 rule of §10.8 applied to P3e (recall share vs P3, ΔH), AP50 vs P1, P3g, P3o;
+  val AUC of E3 vs the logistic H7 inputs for the true-face label (descriptive); P3e + E1 (descriptive).
+
+**G. Considered and not added.** UFDD (real weather/blur degradations, web photos rather than
+CCTV) and a second ChokePoint annotator (agreement already measured, F1 0.98): time and scope.
+No new large restoration or detection network (§10.3).
+
+**H. Final analysis (notebook 16c)** = §10.8 unchanged, plus families for P4 (A), E2 (E), P3e (F),
+E1 (D) and real_s4 (B); Holm within each new family; post-hoc items labelled.
+
+**Compute (estimate, to be replaced by each notebook's speed check):** about 30-35 L4-hours beyond
+DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8 h, figures < 1 h).
 
 ## 11. Change log
 
