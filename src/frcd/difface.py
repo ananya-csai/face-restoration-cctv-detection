@@ -62,10 +62,46 @@ def crop_seed(faces: list[np.ndarray]) -> int:
     return int(h.hexdigest()[:8], 16)
 
 
+NAMESPACE_DIRS = ("models", "facelib", "ResizeRight")   # DifFace folders without __init__.py
+
+
+def pin_repo_imports(repo: str) -> None:
+    """Make DifFace's top-level imports resolve to its own repository.
+
+    `models`, `facelib` and `ResizeRight` have no __init__.py in DifFace (namespace packages).
+    Python prefers a regular package anywhere on sys.path over a namespace package, so the
+    YOLO5Face `models` package (inherited on sys.path by the spawned process) would be imported
+    instead (ModuleNotFoundError: models.unet). Here those names are bound to DifFace's folders,
+    and other repositories that ship `models`/`utils` packages are taken off sys.path.
+    DifFace's own code is not changed.
+    """
+    import importlib.machinery
+    import types
+
+    repo = str(Path(repo).resolve())
+    keep = []
+    for p in sys.path:
+        q = Path(p or ".").resolve()
+        if str(q) != repo and any((q / n / "__init__.py").exists() for n in ("models", "utils", "facelib")):
+            continue
+        keep.append(p)
+    sys.path[:] = [repo] + [p for p in keep if str(Path(p or ".").resolve()) != repo]
+    for name in ("models", "utils", "facelib", "ResizeRight", "basicsr", "datapipe"):
+        for k in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+            del sys.modules[k]
+    for name in NAMESPACE_DIRS:
+        path = str(Path(repo) / name)
+        spec = importlib.machinery.ModuleSpec(name, None, is_package=True)
+        spec.submodule_search_locations = [path]
+        mod = types.ModuleType(name)
+        mod.__path__, mod.__package__, mod.__spec__ = [path], name, spec
+        sys.modules[name] = mod
+
+
 def _worker(conn, repo: str, weights: dict, device: str, batch: int) -> None:   # pragma: no cover (child process)
     try:
         import torch
-        sys.path.insert(0, repo)
+        pin_repo_imports(repo)
         os.chdir(repo)
         from omegaconf import OmegaConf
         from sampler import DifFaceSampler
