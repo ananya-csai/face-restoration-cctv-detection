@@ -65,3 +65,20 @@ def _child_real(q, repo, extra):
     except Exception:
         import traceback
         q.put(traceback.format_exc())
+
+
+class _Conn:
+    def __init__(self): self.sent = []
+    def send(self, m): self.sent.append(m)
+    def recv(self): return ("ok", ["restored"])
+
+
+def test_seed_none_reaches_the_worker():
+    """Bug seen on Colab (16 Dec, check PSNR 26.6 dB): seed=None was swallowed and the crops' seed
+    was used, so the check did not start from the official script's random state."""
+    r = difface.DifFaceRestorer.__new__(difface.DifFaceRestorer); r.conn = _Conn()
+    import numpy as np
+    f = [np.zeros((512, 512, 3), np.uint8)]
+    r(f, seed=None); r(f); r(f, w=0.5)
+    assert r.conn.sent[0][1] is None
+    assert r.conn.sent[1][1] == r.conn.sent[2][1] == difface.crop_seed(f)

@@ -154,10 +154,14 @@ class DifFaceRestorer:
         if status != "ready":
             raise RuntimeError(f"DifFace worker failed to start:\n{info}")
 
-    def __call__(self, faces: list[np.ndarray], w: float = 0.5, **kw) -> list[np.ndarray]:
+    def __call__(self, faces: list[np.ndarray], w: float = 0.5, seed="crops", **kw) -> list[np.ndarray]:
+        """seed="crops" (normal use): seed from the crops. seed=None: no re-seeding, so the first
+        call after start-up uses the same random state as the official script (fidelity check)."""
         if not faces:
             return []
-        self.conn.send((list(faces), crop_seed(faces)))
+        if isinstance(seed, str):
+            seed = crop_seed(faces)
+        self.conn.send((list(faces), seed))
         status, out = self.conn.recv()
         if status != "ok":
             raise RuntimeError(f"DifFace worker error:\n{out}")
