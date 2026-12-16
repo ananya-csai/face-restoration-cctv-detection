@@ -2283,13 +2283,128 @@ for cond in ['s4_blur', 's4_compound']:
 '''),
 ]
 
+# --------------------------------------------------------------------------- 18a
+NB["18a_e2_train_data.ipynb"] = [
+    md('''
+# 18a — E2 training data: degraded WIDER FACE *train* images (CPU, no GPU units)
+
+DECISIONS 10.9 E. Each of the 12,880 WIDER FACE **train** images (never our val/test) stays clean
+(15%) or gets one of the 14 study conditions, chosen by a fixed seed per image. The degraded image
+is stored losslessly (PNG) on Drive in 26 shards; the detector later sees its bicubic upscale,
+exactly as in the study (P1 form). Notebook 18b trains on these.
+
+**How to run:** Runtime → Change runtime type → **CPU**, **High-RAM ON** (more CPU cores).
+It can run **at the same time** as a GPU notebook in another tab. **Run all**, allow Drive.
+About 1-3 hours. If it stops, open it fresh from GitHub and **Run all** again: finished shards are kept.
+Send Claude: screenshots of the **STATUS** cell and the picture at the end.
+'''),
+    BOOT,
+    code(r'''
+!pip install -q -e . --no-deps
+'''),
+    code(r'''
+# 1. WIDER FACE train images (about 1.4 GB; saved on Drive once) and the train labels
+import os, shutil, time, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import colab, datasets, e2data
+
+dirs = colab.drive_dirs()
+WDIR = dirs['datasets'] / 'wider_face'
+ZIP = WDIR / 'WIDER_train.zip'
+if not ZIP.exists():
+    from huggingface_hub import hf_hub_download, list_repo_files
+    files = [f for f in list_repo_files(colab.WIDER_FILES['repo_id'], repo_type='dataset')
+             if f.endswith('WIDER_train.zip')]
+    assert files, 'WIDER_train.zip not found in the Hugging Face mirror - send this to Claude'
+    p = hf_hub_download(colab.WIDER_FILES['repo_id'], files[0], repo_type='dataset')
+    shutil.copy(p, ZIP.with_suffix('.part')); ZIP.with_suffix('.part').rename(ZIP)
+print('WIDER_train.zip on Drive: %.0f MB' % (ZIP.stat().st_size / 1e6))
+base = colab.extract_local(ZIP, 'wider_train')
+colab.extract_local(WDIR / 'wider_face_split.zip', 'wider_train')
+IMG = base / 'WIDER_train' / 'images'
+recs = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_train_bbx_gt.txt')
+print('train images:', len(recs), '| faces:', sum(len(r['boxes']) for r in recs))
+assert len(recs) == 12880, 'expected 12,880 WIDER train images'
+'''),
+    code(r'''
+# 2. Which condition each image gets (fixed by seed; saved so 18b uses exactly this)
+OUT = dirs['datasets'] / e2data.TAG
+OUT.mkdir(parents=True, exist_ok=True)
+A = e2data.assignment(recs)
+f = OUT / 'assignment.csv'
+if f.exists():
+    old = pd.read_csv(f)
+    assert old.image_id.tolist() == A.image_id.tolist() and old.cond.tolist() == A.cond.tolist(), 'assignment changed!'
+else:
+    A.to_csv(f, index=False)
+print(A.cond.value_counts().to_string())
+NS = e2data.n_shards(len(A))
+SH = {k: A.iloc[k * e2data.SHARD_SIZE:(k + 1) * e2data.SHARD_SIZE] for k in range(NS)}
+print('shards:', NS)
+'''),
+    code(r'''
+# 3. Build the shards (about 1-3 h; finished shards are skipped)
+from multiprocessing import Pool
+TMP = Path('/content/e2_tmp'); TMP.mkdir(exist_ok=True)
+todo = [k for k in range(NS) if not e2data.shard_ok(OUT / e2data.shard_name(k), SH[k].image_id.tolist())]
+print(f'{NS - len(todo)} of {NS} shards already done; {len(todo)} to build with {os.cpu_count()} CPU cores')
+t0 = time.time()
+with Pool(os.cpu_count()) as pool:
+    for n, k in enumerate(todo, 1):
+        jobs = [(r.image_id, r.file, r.cond, str(IMG)) for r in SH[k].itertuples()]
+        items = pool.map(e2data.process_one, jobs, chunksize=4)
+        local = TMP / e2data.shard_name(k)
+        e2data.write_shard(items, local)
+        dst = OUT / e2data.shard_name(k)
+        shutil.copy(local, dst.with_name(dst.name + '.part')); os.replace(dst.with_name(dst.name + '.part'), dst)
+        local.unlink()
+        el = time.time() - t0
+        print(f'shard {k:02d} done ({n}/{len(todo)}) | {el / 60:.1f} min so far | about {el / n * (len(todo) - n) / 60:.0f} min left', flush=True)
+'''),
+    code(r'''
+# 4. STATUS
+done = [k for k in range(NS) if e2data.shard_ok(OUT / e2data.shard_name(k), SH[k].image_id.tolist())]
+gb = sum((OUT / e2data.shard_name(k)).stat().st_size for k in done) / 1e9
+print(f'STATUS: {len(done)} / {NS} shards done ({gb:.1f} GB on Drive)')
+if len(done) == NS:
+    M = pd.concat([e2data.read_rows(OUT / e2data.shard_name(k)) for k in range(NS)], ignore_index=True)
+    assert len(M) == len(A) and set(M.image_id) == set(A.image_id)
+    assert (M.set_index('image_id').cond == A.set_index('image_id').cond).all()
+    M.to_csv(OUT / 'manifest.csv', index=False)
+    print(M.groupby('cond').size().to_string())
+    print('E2 TRAINING DATA COMPLETE:', len(M), 'images')
+else:
+    print('NOT COMPLETE: run the notebook again (Run all); finished shards are kept.')
+'''),
+    code(r'''
+# 5. Picture check (for Claude only, not for the paper): 6 random detector inputs with the WIDER boxes
+import tarfile, cv2, matplotlib.pyplot as plt
+GT = {r['image_id']: r['boxes'] for r in recs}
+rows = e2data.read_rows(OUT / e2data.shard_name(done[0])).sample(6, random_state=0)
+fig, ax = plt.subplots(2, 3, figsize=(15, 9))
+with tarfile.open(OUT / e2data.shard_name(done[0])) as tf:
+    for a, (_, r) in zip(ax.ravel(), rows.iterrows()):
+        lr = cv2.imdecode(np.frombuffer(tf.extractfile(r.member).read(), np.uint8), cv2.IMREAD_COLOR)
+        x = e2data.p1_input(lr, int(r.scale))
+        for b in e2data.boxes_to_input(GT[r.image_id], r).astype(int):
+            cv2.rectangle(x, tuple(b[:2]), tuple(b[2:]), (0, 255, 0), 2)
+        a.imshow(x[..., ::-1]); a.set_title(f'{r.cond}  {x.shape[1]}x{x.shape[0]}'); a.axis('off')
+plt.tight_layout(); plt.show()
+'''),
+]
+
+
+CPU_NOTEBOOKS = {"16_analysis_val.ipynb", "16b_analysis_test.ipynb", "18a_e2_train_data.ipynb"}
+
 
 def main():
     out = ROOT / "notebooks"
     out.mkdir(exist_ok=True)
     for name, cells in NB.items():
+        meta = ({"colab": {"provenance": []}} if name in CPU_NOTEBOOKS else
+                {"accelerator": "GPU", "colab": {"provenance": [], "gpuType": "T4"}})
         nb = {"cells": cells,
-              "metadata": {"accelerator": "GPU", "colab": {"provenance": [], "gpuType": "T4"},
+              "metadata": {**meta,
                            "kernelspec": {"name": "python3", "display_name": "Python 3"},
                            "language_info": {"name": "python"}},
               "nbformat": 4, "nbformat_minor": 5}
