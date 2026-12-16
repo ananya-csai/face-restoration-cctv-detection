@@ -22,6 +22,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
+| 2026-12-16 | §10.9 A/B implementation: P4 = GFPGANer steps with facexlib helper for both restorers, seeded noise; `real_down4_s4`; notebook 20 checks | Fixed before notebook 20 is run |
 | 2026-12-16 | §10.7a DifFace: P3o reuses P3's restored crops; exact pre-run time estimate with a 16 h stop; DifFace check passed (identical to the official script) | First speed check: 898 s/image (37 h); stopped before any image was saved |
 | 2026-12-15 | §10.9 plan after the first test analysis: P4 off-the-shelf pipelines and ChokePoint x4 (post-hoc), quality notebook (H6, negative control, low-light realism), exact E1/E2/E3 designs, final analysis 16c | Address the weak points found in the test results; designs fixed before they touch test images |
 | RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | MIT (facexlib and Pytorch_Retinaface); weights trained on WIDER FACE |
@@ -554,6 +555,22 @@ E1 (D) and real_s4 (B); Holm within each new family; post-hoc items labelled.
 
 **Compute (estimate, to be replaced by each notebook's speed check):** about 30-35 L4-hours beyond
 DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8 h, figures < 1 h).
+
+**10.9 A/B implementation details (16 Dec 2026, before notebook 20 is run).**
+- P4 copies the steps of GFPGAN's official `GFPGANer.enhance` (gfpgan 1.3.8): facexlib
+  `FaceRestoreHelper(upscale=s, face_size=512, crop_ratio=(1,1), det_model='retinaface_resnet50',
+  use_parse=True)`, `get_face_landmarks_5(only_center_face=False, eye_dist_threshold=5)` (facexlib
+  keeps faces with score >= 0.97), `align_warp_face`, restorer on each crop, background
+  `RealESRGANer.enhance(img, outscale=s)` with x2plus (tile 400, pad 10, fp16; Lanczos resize when
+  s = 4), `get_inverse_affine`, `paste_faces_to_input_image`. The **same helper is used for CodeFormer**
+  (w = 0.5; CodeFormer's own script uses a fork of this helper), so P4_gfpgan and P4_codeformer differ
+  only in the restorer. GFPGAN keeps its official random noise; the random state is seeded from the
+  input image (repeatable). Networks are our vendored copies with the official weights.
+- The x4 ChokePoint condition is named `real_down4_s4` (frame shrunk 4 times with INTER_AREA, then s = 4).
+- Notebook 20 checks before saving anything: P4 restores at least one face on a ChokePoint frame, and
+  P1 detections on one WIDER image equal notebook 12's (same data and code).
+- Observation from a CPU test (not a result): on small faces the helper finds few faces (score 0.97,
+  eyes >= 5 px), so P4 is then close to Real-ESRGAN x2 upscaling of the whole image.
 
 ## 11. Change log
 

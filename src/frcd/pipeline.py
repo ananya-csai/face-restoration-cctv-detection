@@ -132,8 +132,13 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
     H, W = img.shape[:2]
     if cond.startswith("real"):
         # real degraded data (DARK FACE: "real_lowlight_s2", ChokePoint: "real_s2"):
-        # no synthetic damage; the restoration arms upscale by s
+        # no synthetic damage; the restoration arms upscale by s.
+        # "real_down<k>_s<s>" (DECISIONS 10.9 B): the real frame is first shrunk k times (INTER_AREA).
         s, lr, params = int(cond.rsplit("_s", 1)[1]), img, {"cond": cond}
+        if "_down" in cond:
+            k = int(cond.split("_down")[1].split("_")[0])
+            lr = cv2.resize(img, (max(1, round(W / k)), max(1, round(H / k))), interpolation=cv2.INTER_AREA)
+            params["down"] = k
     else:
         s, _ = parse_condition(cond)
         lr, params = degrade(img, cond, image_id)
@@ -170,6 +175,13 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             p2 = models[f"esr{s}"](base)
             out["ms"][pre + "realesrgan"] = 1e3 * (_tick(sync) - t0)
             detect_all(pre + "P2", p2)
+        for arm in [a for a in sub if a.startswith("P4_")]:   # off-the-shelf whole-image restoration
+            m = models["p4_" + arm[3:]]
+            t0 = _tick(sync)
+            p4 = m(base, s)
+            out["ms"][pre + arm + "|restore"] = 1e3 * (_tick(sync) - t0)
+            out.setdefault("p4_faces", {})[pre + arm] = int(getattr(m, "last_n_faces", -1))
+            detect_all(pre + arm, p4)
         if not p3_arms:
             return
         own = {}   # candidates in P1-image pixel coordinates

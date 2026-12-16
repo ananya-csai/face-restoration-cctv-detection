@@ -2430,6 +2430,220 @@ plt.tight_layout(); plt.show()
 '''),
 ]
 
+# --------------------------------------------------------------------------- 20
+NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
+    md("""
+# 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)
+
+Two robustness checks, both decided before running:
+- **P4**: GFPGAN and CodeFormer used the usual way, on the **whole image** (their own face finder,
+  Real-ESRGAN x2plus background, faces pasted back), exactly as GFPGAN's official `GFPGANer` does.
+  Answers "maybe restoration was applied the wrong way". Run on WIDER test (14 conditions),
+  ChokePoint and DARK FACE.
+- **ChokePoint x4** (`real_down4_s4`): every ChokePoint test frame shrunk 4 times, then all pipelines
+  (P0-P3g and P4), because at the original size almost every pipeline scores AP50 about 1.
+
+Order: ChokePoint x4, ChokePoint P4, DARK FACE P4, then WIDER P4 (the longest). Saved after every
+image, resumable, stops at `HOURS`, prints STATUS and disconnects. The speed check stops the notebook
+before the real run if the estimate is above `MAX_HOURS`.
+
+**How to run:** Runtime type **L4**. **Run all.** Send Claude: the two check lines, the speed-check
+line, and the final STATUS block.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+JOBS_ON = ('chokepoint_x4', 'chokepoint_p4', 'darkface_p4', 'wider_p4')   # in this order
+HOURS = 20               # most this session may run
+MAX_HOURS = 16           # stop after the speed check if the estimate is longer
+ALLOW_LONG = False       # set True only when Claude says so
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data, detectors and restorers (about 5-10 minutes)
+!pip install -q thop seaborn
+import json, hashlib, subprocess, time, traceback, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, restore, runlog, study, wider_official, chokepoint as cp
+from frcd.offtheshelf import WholeImageRestorer
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+CORE = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5',
+        'P3g_gfpgan', 'P3g_codeformer_0.5')
+P4 = ('P4_gfpgan', 'P4_codeformer')
+
+# ChokePoint (our boxes) and DARK FACE: test split only
+A = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+FIN = Path('/content/final_v1_labels')
+if not FIN.exists():
+    with zipfile.ZipFile(A / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(FIN)
+gtc = pd.read_csv(A / 'final_v1' / 'gt_final_v1.csv')
+crec = cp.load_reviewed(FIN, gtc)
+assert len(crec) == 623, len(crec)
+CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in crec}
+g = gtc[gtc.split == 'test']
+cman = pd.DataFrame({'image_id': g.image.str[:-4].tolist(), 'file': g.image.tolist()})
+assert len(cman) == 503
+DF = colab.darkface_local()
+drecs = datasets.load_darkface(DF['images'], DF['labels'])
+DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in drecs}
+dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+dman = dsub[dsub.split == 'test'][['image_id', 'file']].reset_index(drop=True)
+assert len(dman) == 452
+
+# WIDER test
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+wids = sub[sub.split == 'test'].image_id.tolist()
+assert len(wids) == 600
+wman = pd.DataFrame({'image_id': wids, 'file': [FILES[i] for i in wids]})
+
+# (tag, manifest, image folder, ground truth, conditions, arms, detector max side)
+ALL_JOBS = {
+    'chokepoint_x4': ('chokepoint_test_x4', cman, PKG / 'images', CGT, ['real_down4_s4'], CORE + P4, detectors.MAX_SIDE_REAL),
+    'chokepoint_p4': ('chokepoint_test_p4', cman, PKG / 'images', CGT, ['real_s2'], P4, detectors.MAX_SIDE_REAL),
+    'darkface_p4': ('darkface_test_p4', dman, DF['images'], DGT, ['real_lowlight_s2'], P4, detectors.MAX_SIDE_REAL),
+    'wider_p4': ('wider_test_p4', wman, W['images'], WGT, list(degrade.CONDITIONS), P4, detectors.MAX_SIDE),
+}
+JOBS = [ALL_JOBS[k] for k in JOBS_ON]
+for tag, man, root, gt, conds, arms, ms in JOBS:
+    miss = [f for f in man.file if not (Path(root) / f).exists()]
+    assert not miss, f'{tag}: {len(miss)} images missing, e.g. {miss[:3]}'
+    assert all(i in gt for i in man.image_id), f'{tag}: ground truth missing'
+    print(f'{tag}: {len(man)} images x {len(conds)} conditions; arms {arms}')
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True)
+       for n in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')}
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights'])}
+BG = restore.RealESRGAN(2, dirs['weights'], half=True, tile=400)      # GFPGAN's official background upsampler
+MODELS['p4_gfpgan'] = WholeImageRestorer('gfpgan', dirs['weights'], face=MODELS['gfpgan'], bg=BG)
+MODELS['p4_codeformer'] = WholeImageRestorer('codeformer', dirs['weights'], w=0.5, face=MODELS['codeformer'], bg=BG)
+RULES_FILE = 'configs/frozen/h7_rules_v1.json'
+assert hashlib.sha256(open(RULES_FILE, 'rb').read()).hexdigest() == 'f253225533b3da1a5a63cf9990e22cbed5ed74800c9b3469518fc9ac7c6e7bc6', 'H7 rules file changed'
+MODELS['h7_rules'] = json.load(open(RULES_FILE))
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'v1.1 + DECISIONS 10.9 A/B', 'realesrgan_fp16': MODELS['esr2'].half, 'face_restorers_fp16': False,
+        'p4': 'GFPGANer steps (facexlib helper, score 0.97, eye dist 5, parse paste, Real-ESRGAN x2plus tile 400)',
+        'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+print('ready:', len(JOBS), 'jobs')
+'''),
+    code(r'''
+# Checks before any image is saved:
+# (1) P4 restores faces on a ChokePoint frame (picture below);
+# (2) the same image and condition give the same P1 detections as notebook 12 (same data, same code).
+def face_h(i):                                    # tallest scored face in a frame (0 if none)
+    b, ign = CGT[i]
+    return max([b[k, 3] - b[k, 1] for k in range(len(b)) if not ign[k]], default=0)
+iid = max(cman.image_id, key=face_h)                # a frame with a clear face
+f = cman.file[cman.image_id == iid].iloc[0]
+img = cv2.imread(str(PKG / 'images' / f))
+o = run_image(img, 'real_s2', iid, DET, MODELS, arms=P4, gt=CGT[iid])
+print('check 1: P4 faces restored on a ChokePoint frame:', o['p4_faces'])
+assert o['p4_faces']['P4_gfpgan'] > 0 and o['p4_faces']['P4_codeformer'] > 0, 'P4 found no face: send Claude a screenshot'
+import matplotlib.pyplot as plt
+out4 = MODELS['p4_gfpgan'](img, 2)
+plt.figure(figsize=(12, 5)); plt.imshow(np.hstack([cv2.resize(img, out4.shape[1::-1], interpolation=cv2.INTER_CUBIC), out4])[..., ::-1])
+plt.axis('off'); plt.title('ChokePoint frame: bicubic x2 | P4 GFPGAN (whole image)'); plt.show()
+
+L12 = study.read_condition(OUTD, 'wider_test', 's4_blur')
+i0 = wman.image_id.iloc[0]
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE
+o = run_image(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0, DET, MODELS, arms=P4, gt=WGT[i0])
+ok = all(np.allclose(np.asarray(L12[i0]['dets'][f'P1|{n}'], float).reshape(-1, 5), o['dets'][('P1', n)], atol=1e-3)
+         for n in DET)
+print('check 2: P1 detections identical to notebook 12:', ok)
+assert ok, 'P1 detections differ from notebook 12: send Claude a screenshot'
+'''),
+    code(r'''
+# Speed check (nothing is saved): one image per job, then an estimate for everything left
+sec, left_h = {}, 0.0
+for tag, man, root, gt, conds, arms, ms in JOBS:
+    for d in DET.values():
+        d.max_side = ms
+    iid = man.image_id.iloc[len(man) // 2]
+    img = cv2.imread(str(Path(root) / man.file[man.image_id == iid].iloc[0]))
+    kinds = {}                                              # one timed run per kind: normal / low light
+    for c in conds:
+        kinds.setdefault('lowlight' in c, c)
+    t_kind = {}
+    for ll, c in kinds.items():
+        extra = tuple('LL_' + a for a in arms) if ll else ()
+        t0 = time.time()
+        _ = run_image(img, c, iid, DET, MODELS, arms=arms + extra, sync=torch.cuda.synchronize, gt=gt[iid])
+        t_kind[ll] = time.time() - t0
+    ids_ = man.image_id.tolist()
+    left = sum((len(man) - study.count_done(OUTD, tag, cc, ids_)) * t_kind['lowlight' in cc] for cc in conds)
+    sec[tag] = np.mean(list(t_kind.values()))
+    left_h += left / 3600
+print('speed check: ' + ', '.join(f'{t} {s:.1f} s/image' for t, s in sec.items()) +
+      f' -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
+if left_h > MAX_HOURS and not ALLOW_LONG:
+    raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
+                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+'''),
+    code(r'''
+# The real run: every job in order. When it ends it prints a summary, saves progress and disconnects.
+t_run = time.time()
+status, errors, tables = 'finished', 0, []
+try:
+    for tag, man, root, gt, conds, arms, ms in JOBS:
+        for d in DET.values():
+            d.max_side = ms
+        ids = man.image_id.tolist()
+        for attempt in (1, 2):   # pass 2 only redoes images whose saved line was lost (rare)
+            counts = study.run_shard(man, root, OUTD, tag, conds, DET, MODELS, arms, 0, 1, 'own', False,
+                                     torch.cuda.synchronize, tqdm, HOURS * 3600 - (time.time() - t_run),
+                                     gt=gt, meta=META)
+            errors += counts.get('errors', 0)
+            missing = sum(len(ids) - study.count_done(OUTD, tag, c, ids) for c in conds)
+            if counts.get('stopped_early') or not missing:
+                break
+            print(f'{tag} pass {attempt}: {missing} image-conditions not saved; redoing them')
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+for tag, man, root, gt, conds, arms, ms in JOBS:
+    t = study.progress_table(OUTD, tag, conds, len(man)).assign(job=tag)
+    if (OUTD / tag).exists():
+        t.to_csv(OUTD / tag / 'progress_shard0of1.csv', index=False)
+    tables.append(t)
+prog = pd.concat(tables)[['job', 'cond', 'done', 'of', 'percent']]
+print('=' * 70)
+print('STATUS:', status)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {errors}')
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
+'''),
+]
+
 
 CPU_NOTEBOOKS = {"16_analysis_val.ipynb", "16b_analysis_test.ipynb", "18a_e2_train_data.ipynb"}
 
