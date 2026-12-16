@@ -145,3 +145,55 @@ def test_gated_arm_needs_rules_and_uses_box_height():
     c = np.array([[0, 0, 10, 10, .5], [0, 0, 40, 40, .5]], float)          # heights 10 and 40 px
     assert pipeline.h7_gate(_rules(), "P3g_gfpgan", "a", c, [1.0, 1.0]).tolist() == [True, False]
     assert pipeline.h7_gate(_rules(), "P3g_codeformer_0.5", "a", c, [1.0, 1.0]).tolist() == [True, False]
+
+
+def test_oracle_reuses_p3_crops_when_restorer_asks():
+    """DECISIONS 10.7a: for a stochastic, slow restorer (DifFace) P3o pastes the crops P3 restored."""
+    class Counting:
+        oracle_reuses_p3 = True
+        def __init__(self): self.calls = 0; self.n = 0
+        def __call__(self, faces, w=0.5, **kw):
+            self.calls += 1; self.n += len(faces)
+            return [np.full_like(f, 10 * self.calls) for f in faces]   # output depends on the call
+    img = (np.random.default_rng(3).random((200, 300, 3)) * 255).astype(np.uint8)
+    gt_hit = (np.array([[60, 40, 120, 80]]), np.array([False]))
+    r = Counting()
+    out = P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, {"gfpgan": r},
+                      arms=("P1", "P3_gfpgan", "P3o_gfpgan"), gt=gt_hit)
+    assert r.calls == 1 and r.n == 1                      # restored once, reused for the oracle arm
+    assert out["reused"]["P3o_gfpgan|a"] == 1 and out["oracle_n"]["P3o_gfpgan|a"] == 1
+    np.testing.assert_array_equal(out["dets"][("P3_gfpgan", "a")], out["dets"][("P3o_gfpgan", "a")])
+    # oracle with no true face: nothing pasted, no restorer call
+    r2 = Counting()
+    gt_miss = (np.array([[200, 150, 260, 190]]), np.array([False]))
+    out = P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, {"gfpgan": r2},
+                      arms=("P1", "P3_gfpgan", "P3o_gfpgan"), gt=gt_miss)
+    assert r2.calls == 1 and out["reused"]["P3o_gfpgan|a"] == 0
+    np.testing.assert_array_equal(out["dets"][("P1", "a")], out["dets"][("P3o_gfpgan", "a")])
+
+
+def test_reuse_path_gives_same_p3_image_as_restore_candidates():
+    """The split align/restore/paste path must equal restore_candidates exactly."""
+    from frcd.restore import restore_candidates, align_faces, paste_faces
+    img = (np.random.default_rng(4).random((240, 320, 3)) * 255).astype(np.uint8)
+    _, k = StubDet().detect(img, 0.1)
+    class Shift:
+        def __call__(self, faces, w=0.5, **kw):
+            return [np.clip(f.astype(int) + 37, 0, 255).astype(np.uint8) for f in faces]
+    a = restore_candidates(img, k, Shift())
+    crops, mats = align_faces(img, k)
+    b = paste_faces(img, Shift()(crops), mats)
+    np.testing.assert_array_equal(a, b)
+
+
+def test_non_reusing_restorers_unchanged():
+    class Counting:
+        def __init__(self): self.calls = 0
+        def __call__(self, faces, w=0.5, **kw):
+            self.calls += 1
+            return [f.copy() for f in faces]
+    img = (np.random.default_rng(3).random((200, 300, 3)) * 255).astype(np.uint8)
+    r = Counting()
+    out = P.run_image(img, "s2_none", "z", {"a": StubDet(0.9)}, {"gfpgan": r},
+                      arms=("P1", "P3_gfpgan", "P3o_gfpgan"), gt=(np.array([[60, 40, 120, 80]]), np.array([False])))
+    assert r.calls == 2 and "reused" not in out

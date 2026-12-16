@@ -22,6 +22,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
+| 2026-12-16 | §10.7a DifFace: P3o reuses P3's restored crops; exact pre-run time estimate with a 16 h stop; DifFace check passed (identical to the official script) | First speed check: 898 s/image (37 h); stopped before any image was saved |
 | 2026-12-15 | §10.9 plan after the first test analysis: P4 off-the-shelf pipelines and ChokePoint x4 (post-hoc), quality notebook (H6, negative control, low-light realism), exact E1/E2/E3 designs, final analysis 16c | Address the weak points found in the test results; designs fixed before they touch test images |
 | RetinaFace-R50 | facexlib 0.3.0 (`detection_Resnet50_Final.pth`), PyTorch | MIT (facexlib and Pytorch_Retinaface); weights trained on WIDER FACE |
 | SCRFD-10GF | insightface 2.1, `det_10g.onnx` from the buffalo_l pack | Non-commercial research only |
@@ -402,6 +403,23 @@ synthetic low light, bicubic and Zero-DCE lower AP while Real-ESRGAN raises it.
   condition s4_blur, arms P3_difface and P3o_difface (P3o added so DifFace has the same oracle
   comparison as GFPGAN and CodeFormer; it costs little). Compared with the other arms on the same
   150 images.
+
+## 10.7a DifFace run details (16 Dec 2026; before any DifFace result exists)
+
+The first speed check on Colab (L4) took 898 s for one image (about 37 h for the 150 images,
+about 100 units): DifFace runs about 100 diffusion steps per 512x512 crop and P3 restores every
+candidate (up to 100 per detector). The run was stopped before any image was saved. Changes, decided
+before any DifFace output was looked at:
+- **P3o_difface reuses P3's restored crops.** The true-face candidates are pasted with the very crops
+  the P3_difface arm restored for the same image and detector, instead of a second, differently seeded
+  diffusion run. Same procedure in expectation; P3 and P3o then differ only in which crops are pasted
+  (cleaner for H5/H7), and the oracle costs no extra diffusion. GFPGAN/CodeFormer are deterministic
+  and are not affected (`oracle_reuses_p3` is set only for DifFace).
+- **Exact time estimate before the run:** crops per image are taken from the notebook 12 logs (same
+  seeded degradation and detectors, checked on the timed image), times the measured seconds per crop
+  on a typical image. The notebook stops before the real run if the estimate is above 16 h.
+- Unchanged: fp32, official sampler settings, 150 images, s4_blur, the fidelity check (passed on
+  16 Dec: wrapper and official script give identical images).
 
 ## 10.8 Test analysis plan (14 Dec 2026; written before any test metric is computed)
 

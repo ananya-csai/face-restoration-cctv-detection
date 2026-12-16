@@ -144,6 +144,8 @@ class DifFaceRestorer:
     """Callable like FaceRestorer: list of aligned 512x512 BGR uint8 crops -> restored crops.
     `w` is accepted and ignored (DifFace has no fidelity weight)."""
 
+    oracle_reuses_p3 = True   # DECISIONS 10.7a: P3o pastes the crops P3 already restored
+
     def __init__(self, repo_dir: str | Path, weights_dir: str | Path, device: str = "cuda", batch: int = 4):
         self.weights = get_difface_weights(weights_dir)
         ctx = mp.get_context("spawn")

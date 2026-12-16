@@ -1649,9 +1649,11 @@ Two parts, chosen in the Settings cell:
   on the 7 x4 conditions of the 600 WIDER test images, 3 detectors (for H5: do face priors invent
   more faces as w falls?). About 6-8 h on L4.
 - **`PART = 'difface'`**: the diffusion restorer **DifFace** on 150 WIDER test images, condition s4_blur,
-  own candidates (P3) and true faces only (P3o). Official code and weights (pinned), run in a separate
-  process. Before any image, a check compares our wrapper with the official script on one of
-  DifFace's own example faces. About 4-5 h on L4.
+  own candidates (P3) and true faces only (P3o; it pastes the very crops P3 restored, DECISIONS 10.7a).
+  Official code and weights (pinned), run in a separate process. Before any image, a check compares our
+  wrapper with the official script on one of DifFace's own example faces. DifFace is slow (about 100
+  diffusion steps per face): the speed check prints an estimate from the real candidate counts and
+  **stops the notebook if it is above MAX_HOURS**, so no units are spent without Claude's OK.
 
 Same safety as notebooks 12-13 (saved after every image, resumable, second pass for lost lines,
 summary and auto-disconnect). No accuracy is computed here.
@@ -1664,6 +1666,8 @@ PART = 'wsweep'          # 'wsweep' first, then 'difface'
 SHARD, NUM_SHARDS = 0, 1
 HOURS = 20
 AUTO_DISCONNECT = True
+MAX_HOURS = 16           # difface: stop after the speed check if the estimate is longer
+ALLOW_LONG = False       # set True only when Claude says so
 '''),
     code(r'''
 # Load data, detectors and the restorer(s) for this part (about 5-10 minutes)
@@ -1701,6 +1705,14 @@ missing = [i for i in ids if not (W['images'] / FILES[i]).exists()]
 assert not missing, f'{len(missing)} images missing, e.g. {missing[:3]}'
 man = pd.DataFrame({'image_id': ids, 'file': [FILES[i] for i in ids]})
 OUTD = dirs['outputs'] / 'study_v1'
+if PART == 'difface' and (OUTD / TAG / 's4_blur').exists():
+    # lines saved before DECISIONS 10.7a (no 'reused' field) are moved aside, never mixed in
+    old = [json.loads(l) for f in (OUTD / TAG / 's4_blur').glob('*.jsonl')
+           for l in open(f) if l.strip().endswith('}')]
+    if any('reused' not in r for r in old):
+        aside = OUTD / f'{TAG}_before_10.7a_{time.strftime("%Y%m%d_%H%M")}'
+        shutil.move(str(OUTD / TAG), str(aside))
+        print(f'moved {len(old)} old DifFace lines aside to {aside.name} (not used)')
 (OUTD / TAG).mkdir(parents=True, exist_ok=True)
 man.to_csv(OUTD / TAG / 'images.csv', index=False)
 print(PART, len(man), 'images x', len(CONDS), 'conditions; shard', SHARD, 'of', NUM_SHARDS)
@@ -1748,20 +1760,45 @@ else:
     print('no check needed for this part')
 '''),
     code(r'''
-# Speed check (about 2 minutes; nothing is saved)
-i0 = man.image_id.iloc[0]
-img = cv2.imread(str(W['images'] / man.file.iloc[0]))
-cond0 = CONDS[0]
-_ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, gt=GT[i0])      # warm-up, not timed
-torch.cuda.reset_peak_memory_stats()
-t0 = time.time()
-_ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize, gt=GT[i0])
-per = time.time() - t0
+# Speed check (nothing is saved). wsweep: about 2 minutes. difface: one image, 5-20 minutes.
 MINE = study.shard_ids(ids, SHARD, NUM_SHARDS)
 mine = len(MINE)
 n_left = sum(mine - study.count_done(OUTD, TAG, c, MINE) for c in CONDS)
-print(f'speed check: {per:.1f} s per image; {n_left} image-conditions left -> about {n_left * per / 3600:.1f} h '
-      f'for this shard (rough); GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB')
+cond0 = CONDS[0]
+if PART == 'difface':
+    # time = (number of candidate crops) x (seconds per crop). The candidates are the same as in
+    # notebook 12 (same seeded degradation and detectors), so their counts come from its logs.
+    L12 = study.read_condition(OUTD, 'wider_test', cond0)
+    done = set(study.read_condition(OUTD, TAG, cond0))
+    left = [i for i in MINE if i not in done]
+    crops_of = {i: sum(L12[i]['n_cands'][d] for d in DET) for i in MINE}
+    i0 = min(MINE, key=lambda i: abs(crops_of[i] - np.median(list(crops_of.values()))))   # a typical image
+    img = cv2.imread(str(W['images'] / FILES[i0]))
+    MODELS['difface']([np.zeros((512, 512, 3), np.uint8)])                              # warm-up: one crop
+    t0 = time.time()
+    o = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize, gt=GT[i0])
+    per = time.time() - t0
+    n_crops = sum(len(v) for v in o['cands'].values())
+    assert n_crops == crops_of[i0], 'candidates differ from notebook 12: send Claude a screenshot'
+    rest_s = sum(v for k, v in o['ms'].items() if '|restore|' in k) / 1e3
+    s_crop = rest_s / max(n_crops, 1)
+    est_h = (sum(crops_of[i] for i in left) * s_crop + len(left) * (per - rest_s)) / 3600
+    print(f'speed check: {s_crop:.2f} s per face crop; {len(left)} images left with '
+          f'{sum(crops_of[i] for i in left)} crops (median {int(np.median([crops_of[i] for i in left]) if left else 0)} per image) '
+          f'-> about {est_h:.1f} h, about {est_h * 2.73:.0f} units on L4')
+    if est_h > MAX_HOURS and not ALLOW_LONG:
+        raise RuntimeError(f'STOPPED before the real run: {est_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
+                         'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+else:
+    i0 = man.image_id.iloc[0]
+    img = cv2.imread(str(W['images'] / man.file.iloc[0]))
+    _ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, gt=GT[i0])      # warm-up, not timed
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.time()
+    _ = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize, gt=GT[i0])
+    per = time.time() - t0
+    print(f'speed check: {per:.1f} s per image; {n_left} image-conditions left -> about {n_left * per / 3600:.1f} h '
+          f'for this shard (rough); GPU memory peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB')
 '''),
     code(r'''
 # The real run. When it ends it prints a summary, saves the progress table and disconnects.

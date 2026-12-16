@@ -139,7 +139,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         lr, params = degrade(img, cond, image_id)
     h, w = lr.shape[:2]
     out = {"params": params, "ms": {}, "cands": {}, "dets": {}, "lr_hw": (h, w)}
-    from .restore import restore_candidates
+    from .restore import align_faces, paste_faces, restore_candidates
 
     def detect_all(arm, im):
         fx, fy = W / im.shape[1], H / im.shape[0]
@@ -187,6 +187,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             out["cands"][pre + g] = cd   # P1-image pixels; kept for H7 features
             out.setdefault("cand_blur", {})[pre + g] = candidate_blur(p1, cd)
         fxp, fyp = W / p1.shape[1], H / p1.shape[0]
+        restored = {}   # (restorer, w, group) -> (restored crops, warp matrices) of the P3 arm
         for arm in p3_arms:
             restorer_name = arm.split("_")[1]
             wgt = float(arm.split("_")[2]) if restorer_name == "codeformer" else 0.5
@@ -197,7 +198,10 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
                 raise ValueError(f"{arm} needs gt=(boxes, ignore)")
             if gated and "h7_rules" not in models:
                 raise ValueError(f"{arm} needs models['h7_rules'] (the frozen H7 rules)")
+            reuse = getattr(restorer, "oracle_reuses_p3", False)
+            key_of = lambda g: (restorer_name, wgt, g)  # noqa: E731
             for g, (cd, ck) in groups.items():
+                keep = None
                 if oracle:
                     keep = true_face_mask(_to_orig(cd, None, fxp, fyp)[0], gt[0], gt[1])
                     ck = ck[keep]
@@ -207,8 +211,25 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
                     ck = ck[keep]
                     out.setdefault("gated_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
                 t0 = _tick(sync)
-                p3 = (restore_candidates(p1, ck, restorer, w=wgt, **({"fp16": True} if fp16 else {}))
-                      if len(ck) else p1)
+                kw = {"fp16": True} if fp16 else {}
+                if reuse and keep is not None and key_of(g) in restored:
+                    # DECISIONS 10.7a (DifFace only): the selected candidates are pasted with the very
+                    # crops the P3 arm restored, instead of a second, differently seeded diffusion run.
+                    faces, mats = restored[key_of(g)]
+                    idx = np.flatnonzero(keep)
+                    p3 = paste_faces(p1, [faces[i] for i in idx], [mats[i] for i in idx]) if len(idx) else p1
+                    out.setdefault("reused", {})[f"{pre}{arm}|{g}"] = int(len(idx))
+                elif reuse and keep is None and not arm.startswith(("P3o_", "P3g_")):
+                    if len(ck):
+                        crops, mats = align_faces(p1, ck)
+                        faces = restorer(crops, w=wgt, **kw)
+                        restored[key_of(g)] = (faces, mats)
+                        p3 = paste_faces(p1, faces, mats)
+                    else:
+                        restored[key_of(g)] = ([], [])
+                        p3 = p1
+                else:
+                    p3 = restore_candidates(p1, ck, restorer, w=wgt, **kw) if len(ck) else p1
                 out["ms"][f"{pre}{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
                 targets = detectors if g == "union" else {g: detectors[g]}
                 fx, fy = W / p3.shape[1], H / p3.shape[0]
