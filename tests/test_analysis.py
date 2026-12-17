@@ -114,3 +114,11 @@ def test_fusion_checks_all_none_oracle():
     gts = {"a": (np.array([[0, 0, 20, 20]], float), np.array([False]))}
     f = lambda k: sorted(A.gated_dets({"a": rec}, "s2_none", None, "P3_gfpgan", "x", k, gts=gts)["a"][:, 4].tolist())
     assert f("all") == [0.8, 0.9] and f("none") == [0.3, 0.3] and f("oracle") == [0.3, 0.9]
+
+
+def test_down_conditions_scale_and_mapping():
+    from frcd import analysis as A
+    assert A.down_of('real_down4_s4') == 4 and A.down_of('real_s2') == 1 and A.down_of('s4_blur') == 1
+    assert A.size_scale('real_down4_s4') == 4.0 and A.size_scale('real_s2') == 1.0 and A.size_scale('s2_h264') == 2.0
+    assert A.p1_to_orig({}, 'real_down4_s4') == (1.0, 1.0)      # (frame / 4) x 4 = frame size
+    assert A.p1_to_orig({}, 'real_s2') == (0.5, 0.5)            # unchanged

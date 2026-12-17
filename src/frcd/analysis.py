@@ -32,16 +32,22 @@ def scale_of(cond: str) -> int:
     return int(cond.rsplit("_s", 1)[1]) if cond.startswith("real") else int(cond[1])
 
 
+def down_of(cond: str) -> int:
+    """'real_down4_s4' -> 4 (the real frame was shrunk 4 times first, §10.9 B); otherwise 1."""
+    return int(cond.split("_down")[1].split("_")[0]) if "_down" in cond else 1
+
+
 def size_scale(cond: str) -> float:
-    """Effective face height = box height / size_scale (§10.5)."""
-    return 1.0 if cond.startswith("real") else float(scale_of(cond))
+    """Effective face height = box height / size_scale (§10.5; real_down<k>: k)."""
+    return float(down_of(cond)) if cond.startswith("real") else float(scale_of(cond))
 
 
 def p1_to_orig(rec: dict, cond: str) -> tuple[float, float]:
     """Factors that map P1-image pixels to original pixels."""
     s = scale_of(cond)
     if cond.startswith("real"):
-        return 1.0 / s, 1.0 / s
+        k = down_of(cond)          # P1 = (frame / k) x s
+        return k / s, k / s
     (lw, lh), (W, H) = rec["params"]["lr_size"], rec["params"]["hr_size"]
     return W / (lw * s), H / (lh * s)
 

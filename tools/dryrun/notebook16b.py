@@ -15,9 +15,10 @@ DETS = ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')
 CORE = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5', 'P3g_gfpgan', 'P3g_codeformer_0.5')
 SCORE = {'P0': .35, 'P1': .5, 'P2': .8, 'P3_gfpgan': .7, 'P3_codeformer_0.5': .65, 'P3o_gfpgan': .75,
          'P3o_codeformer_0.5': .7, 'P3g_gfpgan': .6, 'P3g_codeformer_0.5': .58,
-         'P3_codeformer_0.2': .66, 'P3_codeformer_0.8': .62, 'P3_difface': .7, 'P3o_difface': .74}
+         'P3_codeformer_0.2': .66, 'P3_codeformer_0.8': .62, 'P3_difface': .7, 'P3o_difface': .74,
+         'P4_gfpgan': .45, 'P4_codeformer': .55}
 BGPROB = {'P3_gfpgan': .95, 'P3_codeformer_0.5': .5, 'P3g_gfpgan': .3, 'P3g_codeformer_0.5': .2,
-          'P3_codeformer_0.2': .9, 'P3_codeformer_0.8': .1, 'P3_difface': .6}   # chance a background candidate becomes a 'face'
+          'P3_codeformer_0.2': .9, 'P3_codeformer_0.8': .1, 'P3_difface': .6, 'P4_gfpgan': .95}   # chance a background candidate becomes a 'face'
 
 def faces(n):
     out = []
@@ -48,7 +49,8 @@ def record(iid, gt, arms, cond):
     sc = 2 if cond.startswith(('s2', 'real')) else 4
     return {'image_id': iid, 'params': {'lr_size': [1000 // sc, 750 // sc], 'hr_size': [1000, 750], 'cond': cond}, 'ms': ms,
             'n_cands': {k: len(v) for k, v in cands.items()}, 'cands': cands, 'cand_blur': blur,
-            'oracle_n': {}, 'gated_n': {}, 'dets': dets}
+            'oracle_n': {}, 'gated_n': {}, 'dets': dets,
+            'p4_faces': {pre + a: 1 for pre in pres for a in arms if a.startswith('P4')}}
 
 ids = [f'img{k:03d}' for k in range(800)]
 GT = {i: faces(rng.integers(1, 5)) for i in ids}
@@ -79,6 +81,13 @@ ann = ROOT / 'outputs/chokepoint_annot/final_v1'; ann.mkdir(parents=True)
 pd.DataFrame({'image': [i + '.jpg' for i in cids], 'split': 'test'}).to_csv(ann / 'gt_final_v1.csv', index=False)
 pd.DataFrame({'image_id': dids, 'file': dids, 'split': 'test'}).to_csv(ROOT / 'outputs/manifests/darkface_subset_v1.csv', index=False)
 Path('/content/final_v1_labels').mkdir(parents=True, exist_ok=True)
+# notebook 20 logs: P4 (planted: below P1 on WIDER) and ChokePoint x4 (all arms)
+P4 = ('P1', 'P4_gfpgan', 'P4_codeformer')
+for cond in degrade.CONDITIONS:
+    write('wider_test_p4', cond, test, P4, GT, 1)
+write('chokepoint_test_p4', 'real_s2', cids, P4, CG, 1)
+write('darkface_test_p4', 'real_lowlight_s2', dids, P4, DG, 1)
+write('chokepoint_test_x4', 'real_down4_s4', cids, CORE + P4[1:], CG, 1)
 print('synthetic logs written')
 
 colab.drive_dirs = lambda: {'datasets': ROOT / 'datasets', 'outputs': ROOT / 'outputs', 'weights': ROOT / 'weights'}
@@ -101,7 +110,8 @@ for k, src in enumerate(cells):
     exec(compile(src, f'cell{k}', 'exec'), g)
 OUTT = ROOT / 'outputs/analysis_v1/test'
 files = sorted(p.name for p in OUTT.iterdir())
-want = ['difface_comparisons.csv', 'difface_metrics.csv', 'h1.csv', 'h2.csv', 'h4.csv', 'h5.csv', 'h5_wsweep_trend.csv', 'h7.csv',
+want = ['chokepoint_x4_comparisons.csv', 'chokepoint_x4_metrics.csv', 'difface_comparisons.csv', 'difface_hallucination.csv', 'difface_metrics.csv', 'h1.csv', 'h2.csv', 'h4.csv', 'h5.csv', 'h5_wsweep_trend.csv', 'h7.csv',
+        'p4_faces_restored.csv', 'p4_real_comparisons.csv', 'p4_real_metrics.csv', 'p4_wider_comparisons.csv', 'p4_wider_metrics.csv',
         'real_test_comparisons.csv', 'real_test_metrics.csv', 'timing_ms.csv', 'wider_test_comparisons.csv',
         'wider_test_metrics.csv', 'wsweep_comparisons.csv', 'wsweep_metrics.csv']
 assert files == want, files
@@ -118,4 +128,16 @@ tr = pd.read_csv(OUTT / 'h5_wsweep_trend.csv'); assert tr.monotonic.mean() > .8,
 h7 = pd.read_csv(OUTT / 'h7.csv'); assert {'share', 'dH'} <= set(h7.columns) and (h7.dH < 0).mean() > .8
 assert len(pd.read_csv(OUTT / 'h1.csv')) == 9 and len(pd.read_csv(OUTT / 'h4.csv')) == 9
 t = pd.read_csv(OUTT / 'timing_ms.csv'); assert t[t.arm == 'P3_gfpgan'].ms.iloc[0] == 2 + 10 + 100 + 10
+dh = pd.read_csv(OUTT / 'difface_hallucination.csv')
+assert set(dh.arm) == {'P3_difface', 'P3_gfpgan', 'P3_codeformer_0.5'} and len(dh) == 9
+assert dh[dh.arm == 'P3_gfpgan'].H.min() > dh[dh.arm == 'P3_codeformer_0.5'].H.max()          # planted .95 vs .5
+p4 = pd.read_csv(OUTT / 'p4_wider_comparisons.csv')
+p4g = p4[(p4.ref == 'P1') & (p4.arm == 'P4_gfpgan') & (p4.part == 'all')]
+assert len(p4g) == 14 * 3 and (p4g.verdict == 'harm').mean() > .8, p4g.verdict.value_counts()   # planted: P4 GFPGAN below P1
+assert {'LL_P4_gfpgan', 'LL_P4_codeformer'} <= set(p4.arm) and p4.p_holm.notna().all()
+rp4 = pd.read_csv(OUTT / 'p4_real_metrics.csv'); assert set(rp4.data) == {'chokepoint_test', 'darkface_test'}
+assert {'LL_P4_gfpgan'} <= set(rp4[rp4.data == 'darkface_test'].arm)
+x4 = pd.read_csv(OUTT / 'chokepoint_x4_metrics.csv'); assert {'P0', 'P1', 'P3o_gfpgan', 'P4_codeformer'} <= set(x4.arm) and (x4.n_images == 503).all()
+x4c = pd.read_csv(OUTT / 'chokepoint_x4_comparisons.csv'); assert len(x4c) == 3 * 10
+assert pd.read_csv(OUTT / 'p4_faces_restored.csv').faces.eq(1).all()
 print('DRY RUN 16b OK')

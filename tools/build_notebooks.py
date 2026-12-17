@@ -1984,7 +1984,8 @@ NB["16b_analysis_test.ipynb"] = [
 
 Follows the plan fixed in DECISIONS 10.8 (written before any test metric was computed), with the
 operating thresholds and H7 rules frozen from validation (10.6). Reads the logs of notebooks 12
-(WIDER test), 13 (DARK FACE and ChokePoint test) and, if present, 14 (CodeFormer w sweep, DifFace).
+(WIDER test), 13 (DARK FACE and ChokePoint test) and, if present, 14 (CodeFormer w sweep, DifFace)
+and 20 (off-the-shelf P4 and ChokePoint x4: robustness checks added after the main analysis, 10.9 A/B).
 
 Computes: AP50 (overall and by face size), AP75, recall / precision / false positives at the
 operating thresholds, the hallucination rate, timing, and paired bootstrap comparisons
@@ -2094,7 +2095,7 @@ if (OUTD / 'wider_test_wsweep').exists():
         print('w sweep done')
 else:
     print('w sweep logs not found yet (notebook 14, PART = wsweep): skipped')
-DFC = None
+DFC = DFH = None
 if (OUTD / 'wider_test_difface').exists():
     ids150 = sorted(pd.read_csv(OUTD / 'wider_test_difface' / 'images.csv').image_id)
     recs = study.read_condition(OUTD, 'wider_test_difface', 's4_blur')
@@ -2107,6 +2108,11 @@ if (OUTD / 'wider_test_difface').exists():
         DFC = pd.DataFrame(T.comparisons(c, 's4_blur', [('P1', a) for a in ('P3_difface', 'P3o_difface', 'P3_gfpgan', 'P3_codeformer_0.5', 'P2')], family='difface'))
         T.point_table(R, 's4_blur', TAUS).to_csv(OUTT / 'difface_metrics.csv', index=False)
         DFC.to_csv(OUTT / 'difface_comparisons.csv', index=False)
+        # invented faces on the same 150 images: share of background candidates turned into 'faces'
+        hal150 = T.per_image_hallucination(A.candidate_table(merged, GT, 's4_blur', arms=('P3_difface', 'P3_gfpgan', 'P3_codeformer_0.5')), ids150, TAUS)
+        DFH = pd.DataFrame([{'arm': k[2], 'det': k[3], 'H': h.sum() / max(n.sum(), 1), 'bg_cands': int(n.sum())}
+                            for k, (h, n) in hal150.items() if k[1] == ''])
+        DFH.to_csv(OUTT / 'difface_hallucination.csv', index=False)
         print('DifFace done (150 images)')
     else:
         print('DifFace logs incomplete: skipped')
@@ -2153,6 +2159,67 @@ else:
     print('no real-data test logs yet (notebook 13)')
 '''),
     code(r'''
+# 5. Notebook 20 (robustness checks added after the main analysis, DECISIONS 10.9 A/B), if its logs exist:
+#    off-the-shelf whole-image restoration (P4) on WIDER and real data, and ChokePoint shrunk x4
+P4A = ('P4_gfpgan', 'P4_codeformer')
+P4PT, P4CMP, P4F, RP4PT, RP4CMP, X4PT, X4CMP = [], [], [], [], [], [], []
+def merge_p4(main, extra, ids):
+    return {i: {**main[i], 'dets': {**main[i]['dets'], **{k: v for k, v in extra[i]['dets'].items()
+                                                          if k.split('|')[0].replace('LL_', '') in P4A}}} for i in ids}
+def p4_pairs(cond):
+    pr = [('P1', a) for a in P4A] + [('P2', a) for a in P4A]
+    return pr + ([('LL_P1', 'LL_' + a) for a in P4A] if 'lowlight' in cond else [])
+if (OUTD / 'wider_test_p4').exists():
+    for cond in degrade.CONDITIONS:
+        rp = study.read_condition(OUTD, 'wider_test_p4', cond)
+        if set(IDS) - set(rp):
+            print(f'P4 {cond}: incomplete, skipped'); continue
+        merged = merge_p4(study.read_condition(OUTD, 'wider_test', cond), rp, IDS)
+        keep = {'P1', 'P2', 'LL_P1', 'LL_P2'} | set(P4A) | {'LL_' + a for a in P4A}
+        R = T.condition_records(merged, GT, IDS, cond, [k for k in A.keys_of(merged) if k.split('|')[0] in keep], bins=())
+        P4PT.append(T.point_table(R, cond, TAUS))
+        P4CMP += T.comparisons(T.boot_cache(R, W), cond, p4_pairs(cond), family='P4')
+        P4F += [{'cond': cond, 'arm': k, 'faces': v} for i in IDS for k, v in rp[i].get('p4_faces', {}).items()]
+        del rp, merged, R
+    if P4PT:
+        P4PT = pd.concat(P4PT, ignore_index=True); P4PT.to_csv(OUTT / 'p4_wider_metrics.csv', index=False)
+        P4CMP = T.add_holm(pd.DataFrame(P4CMP)); P4CMP.to_csv(OUTT / 'p4_wider_comparisons.csv', index=False)
+        P4F = pd.DataFrame(P4F); P4F.to_csv(OUTT / 'p4_faces_restored.csv', index=False)
+        print('P4 on WIDER done')
+else:
+    print('notebook 20 logs not found yet: P4 skipped')
+for tag, cond, ids, gt, bins in jobs:
+    if not (OUTD / f'{tag}_p4').exists():
+        continue
+    rp = study.read_condition(OUTD, f'{tag}_p4', cond)
+    main = study.read_condition(OUTD, tag, cond)
+    if set(ids) - set(rp) or set(ids) - set(main):
+        print(f'{tag}_p4: incomplete, skipped'); continue
+    merged = merge_p4(main, rp, ids)
+    Wr = S.resample_weights(len(ids), N_BOOT)
+    R = T.condition_records(merged, gt, ids, cond, A.keys_of(merged), bins=())
+    RP4PT.append(T.point_table(R, cond, TAUS).assign(data=tag))
+    RP4CMP += [dict(r, data=tag) for r in T.comparisons(T.boot_cache(R, Wr), cond, p4_pairs(cond), family='P4_real')]
+    print(f'{tag}_p4: done')
+if RP4PT:
+    RP4PT = pd.concat(RP4PT); RP4PT.to_csv(OUTT / 'p4_real_metrics.csv', index=False)
+    RP4CMP = pd.DataFrame(RP4CMP); RP4CMP.to_csv(OUTT / 'p4_real_comparisons.csv', index=False)
+if (OUTD / 'chokepoint_test_x4').exists() and jobs and jobs[0][0] == 'chokepoint_test':
+    _, _, cids_, cgt_, _ = jobs[0]
+    rx = study.read_condition(OUTD, 'chokepoint_test_x4', 'real_down4_s4')
+    if set(cids_) - set(rx):
+        print('ChokePoint x4: incomplete, skipped')
+    else:
+        rx = {i: rx[i] for i in cids_}
+        Wr = S.resample_weights(len(cids_), N_BOOT)
+        R = T.condition_records(rx, cgt_, cids_, 'real_down4_s4', A.keys_of(rx), bins=())
+        X4PT = T.point_table(R, 'real_down4_s4', TAUS); X4PT.to_csv(OUTT / 'chokepoint_x4_metrics.csv', index=False)
+        pairs = [('P0', 'P1')] + [('P1', a) for a in T.R_ARMS + ('P3o_gfpgan', 'P3o_codeformer_0.5', 'P3g_gfpgan', 'P3g_codeformer_0.5') + P4A]
+        X4CMP = T.add_holm(pd.DataFrame(T.comparisons(T.boot_cache(R, Wr), 'real_down4_s4', pairs, family='x4')))
+        X4CMP.to_csv(OUTT / 'chokepoint_x4_comparisons.csv', index=False)
+        print('ChokePoint x4 done')
+'''),
+    code(r'''
 # SUMMARY (send Claude screenshots of this output)
 pd.set_option('display.width', 250); pd.set_option('display.max_columns', 30)
 arms = list(T.CORE)
@@ -2177,6 +2244,18 @@ if RPOINT:
     print('\nReal data AP50'); display(rp[rp.arm.isin(arms + ['LL_' + a for a in arms])].pivot_table(index=['data', 'arm'], columns='det', values='ap50').round(3))
 if DFC is not None:
     print('\nDifFace (150 images, s4_blur): ΔAP50 vs P1'); display(DFC[['det', 'arm', 'diff', 'lo', 'hi', 'verdict']].round(3))
+    print('\nInvented faces H on the same 150 images (s4_blur)'); display(DFH.pivot(index='arm', columns='det', values='H').round(3))
+if len(P4PT):
+    print('\nP4 off-the-shelf on WIDER: mean AP50 over 14 conditions (with P1, P2)')
+    display(P4PT[P4PT.arm.isin(['P1', 'P2', *P4A])].pivot_table(index='arm', columns='det', values='ap50').round(3))
+    c = P4CMP[(P4CMP.part == 'all') & (P4CMP.ref == 'P1')]
+    print('P4 vs P1: verdict counts over 14 conditions'); display(c.groupby(['det', 'arm']).verdict.value_counts().unstack(fill_value=0))
+    print('faces restored by P4 per image (mean):'); display(P4F.groupby('arm').faces.mean().round(2))
+if len(RP4PT):
+    print('\nP4 on real data AP50'); display(RP4PT.pivot_table(index=['data', 'arm'], columns='det', values='ap50').round(3))
+if len(X4PT):
+    print('\nChokePoint x4 AP50'); display(X4PT.pivot_table(index='arm', columns='det', values='ap50').round(3))
+    print('ChokePoint x4: ΔAP50 vs P1 (P1 vs P0 in the first rows)'); display(X4CMP[['det', 'ref', 'arm', 'diff', 'lo', 'hi', 'verdict']].round(3))
 print('\nfiles in', OUTT, ':', sorted(p.name for p in OUTT.iterdir()))
 '''),
 ]
