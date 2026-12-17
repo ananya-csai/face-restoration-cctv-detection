@@ -64,3 +64,27 @@ def test_build_one_and_finish(tmp_path):
     assert lab[0] == "# im0.png" and lab[2] == "# im1.png" and len(lab) == 4
     assert (out / "retina/images/im0.png").exists()              # images/ next to label.txt (repo convention)
     assert len(list((out / "yolo/images/val").iterdir())) == 1
+
+
+def test_build_shard_equals_build_one(tmp_path):
+    """Training files made from the stored 18a shard are identical to rebuilding the image."""
+    import tarfile
+    root = tmp_path / "imgs"; (root / "0--x").mkdir(parents=True)
+    rng = np.random.default_rng(1)
+    recs = {}
+    for k in range(4):
+        cv2.imwrite(str(root / "0--x" / f"j{k}.jpg"), rng.integers(0, 255, (150, 200, 3), dtype=np.uint8))
+        recs[f"j{k}"] = {"image_id": f"j{k}", "file": f"0--x/j{k}.jpg", "boxes": np.array([[30, 40, 90, 120.0]]),
+                         "ignore": np.zeros(1, bool)}
+    conds = ["s2_noise", "clean", "s4_motion", "s4_h264"]
+    items = [e2data.process_one((i, recs[i]["file"], c, str(root))) for i, c in zip(sorted(recs), conds)]
+    e2data.write_shard(items, tmp_path / "shard_000.tar")
+    a, b = tmp_path / "a", tmp_path / "b"
+    e2train.prepare_dirs(a); e2train.prepare_dirs(b)
+    ra = e2train.build_shard((str(tmp_path / "shard_000.tar"), recs, str(a)))
+    rb = [e2train.build_one((i, recs[i]["file"], c, str(root), recs[i], str(b))) for i, c in zip(sorted(recs), conds)]
+    for x, y in zip(ra, rb):
+        assert {k: v for k, v in x.items() if k != "boxes"} == {k: v for k, v in y.items() if k != "boxes"}
+        assert np.allclose(x["boxes"], y["boxes"])
+        f = f"yolo/images/train/{x['image_id']}.png"
+        assert (a / f).read_bytes() == (b / f).read_bytes()

@@ -1,4 +1,5 @@
-"""Notebook 18b on Kaggle: E2 degradation-aware fine-tuning of RetinaFace-R50 and YOLO5Face-m
+"""Notebook 18b (Colab: one detector per session on the L4, with --single-gpu --only; written first for
+Kaggle, where both trained at once on 2 GPUs): E2 degradation-aware fine-tuning of RetinaFace-R50 and YOLO5Face-m
 (DECISIONS 10.9 E and its Kaggle amendment E2). Start it with "Save Version -> Save & Run All";
 it runs in the background (about 10 h) and leaves its results in /kaggle/working/e2_out.
 
@@ -41,10 +42,16 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--budget-h", type=float, default=9.0, help="training hours per detector")
 ap.add_argument("--work", default="/tmp/e2")
 ap.add_argument("--out", default="/kaggle/working/e2_out")
+ap.add_argument("--shards", default="", help="folder with the notebook 18a shards (Colab): use these stored images")
+ap.add_argument("--labels", default="", help="wider_face_train_bbx_gt.txt (with --shards)")
+ap.add_argument("--single-gpu", action="store_true", help="one GPU: train with --only on cuda:0 (Colab)")
+ap.add_argument("--workers", type=int, default=2, help="data-loader workers per trainer")
 # dry runs only:
 ap.add_argument("--wider-dir", default="", help="use this WIDER train folder instead of downloading")
 ap.add_argument("--cpu", action="store_true")
 ap.add_argument("--small", action="store_true", help="tiny images/epochs for a dry run")
+ap.add_argument("--only", choices=["both", "retinaface", "yolo5face"], default="both",
+                help="train one detector only (used to rerun one that failed)")
 ap.add_argument("--session-cap-h", type=float, default=11.4, help="stop any trainer still running (Kaggle: 12 h)")
 args = ap.parse_args()
 
@@ -109,34 +116,39 @@ try:
            "pytorch_retinaface_commit": RETINA_COMMIT, "budget_h": args.budget_h}
     (OUT / "env.json").write_text(json.dumps(env, indent=1))
     log(f"   {env}")
-    if not args.cpu and torch.cuda.device_count() < 2:
-        raise RuntimeError("2 GPUs needed: set Accelerator = GPU T4 x2")
+    if args.single_gpu and args.only == "both":
+        raise RuntimeError("with one GPU, train one detector per run (--only)")
+    if not args.cpu and torch.cuda.device_count() < (1 if args.single_gpu else 2):
+        raise RuntimeError("not enough GPUs for this run")
 except Exception as e:  # noqa: BLE001
     fail("code and weights", e)
 
 # ---------------------------------------------------------------- 2. WIDER FACE train
 try:
-    log("2/5 WIDER FACE train")
-    if args.wider_dir:
-        base = Path(args.wider_dir)
+    log("2/5 WIDER FACE train labels" + (" (images: the notebook 18a shards)" if args.shards else " and images"))
+    if args.shards:
+        recs = datasets.load_wider_annotations(args.labels)
     else:
-        from huggingface_hub import hf_hub_download, list_repo_files
-        from frcd.colab import WIDER_FILES
-        base = WORK / "wider"
-        if not (base / "WIDER_train" / "images").exists():
-            files = list_repo_files(WIDER_FILES["repo_id"], repo_type="dataset")
-            zname = [f for f in files if f.endswith("WIDER_train.zip")][0]
-            z = hf_hub_download(WIDER_FILES["repo_id"], zname, repo_type="dataset", local_dir=WORK / "hf")
-            s = hf_hub_download(WIDER_FILES["repo_id"], WIDER_FILES["split_zip"], repo_type="dataset",
-                                local_dir=WORK / "hf")
-            sh(f"unzip -q -o {z} -d {base} && unzip -q -o {s} -d {base}")
-            shutil.rmtree(WORK / "hf", ignore_errors=True)
-    recs = datasets.load_wider_annotations(base / "wider_face_split" / "wider_face_train_bbx_gt.txt")
-    if not args.wider_dir and len(recs) != N_TRAIN_IMAGES:
+        if args.wider_dir:
+            base = Path(args.wider_dir)
+        else:
+            from huggingface_hub import hf_hub_download, list_repo_files
+            from frcd.colab import WIDER_FILES
+            base = WORK / "wider"
+            if not (base / "WIDER_train" / "images").exists():
+                files = list_repo_files(WIDER_FILES["repo_id"], repo_type="dataset")
+                zname = [f for f in files if f.endswith("WIDER_train.zip")][0]
+                z = hf_hub_download(WIDER_FILES["repo_id"], zname, repo_type="dataset", local_dir=WORK / "hf")
+                s_ = hf_hub_download(WIDER_FILES["repo_id"], WIDER_FILES["split_zip"], repo_type="dataset",
+                                     local_dir=WORK / "hf")
+                sh(f"unzip -q -o {z} -d {base} && unzip -q -o {s_} -d {base}")
+                shutil.rmtree(WORK / "hf", ignore_errors=True)
+        recs = datasets.load_wider_annotations(base / "wider_face_split" / "wider_face_train_bbx_gt.txt")
+    if not args.small and len(recs) != N_TRAIN_IMAGES:
         raise RuntimeError(f"{len(recs)} train images, expected {N_TRAIN_IMAGES}")
     log(f"   {len(recs)} images, {sum(len(r['boxes']) for r in recs)} boxes")
 except Exception as e:  # noqa: BLE001
-    fail("WIDER FACE download", e)
+    fail("WIDER FACE train", e)
 
 # ---------------------------------------------------------------- 3. E2 training images
 try:
@@ -144,44 +156,68 @@ try:
     D = WORK / "data"
     free = shutil.disk_usage(WORK).free / 1e9
     log(f"   free disk: {free:.0f} GB")
-    e2train.prepare_dirs(D)
-    a = e2data.assignment(recs)
-    by_id = {r["image_id"]: r for r in recs}
-    jobs = [(r.image_id, r.file, r.cond, str(base / "WIDER_train" / "images"), by_id[r.image_id], str(D))
-            for r in a.itertuples()]
-    t = time.time()
-    with Pool(os.cpu_count()) as pool:
+    if (D / "done.json").exists():   # same session, second run: reuse
+        log("   already built in this session: reused " + (D / "done.json").read_text())
+    else:
+        e2train.prepare_dirs(D)
+        a = e2data.assignment(recs)
+        by_id = {r["image_id"]: r for r in recs}
+        t = time.time()
         rows = []
-        for k, row in enumerate(pool.imap(e2train.build_one, jobs, chunksize=8)):
-            rows.append(row)
-            if (k + 1) % 2000 == 0:
-                log(f"   {k + 1}/{len(jobs)} images ({time.time() - t:.0f} s)")
-    m = e2train.finish(rows, D)
-    m.to_csv(OUT / "e2_train_manifest.csv", index=False)
-    used = int((m.n_faces > 0).sum())
-    log(f"   done in {time.time() - t:.0f} s: {used} images with faces used ({len(m) - used} without), "
-        f"{int(m.n_faces.sum())} faces; conditions: {m.cond.value_counts().to_dict()}")
-    log(f"   disk used by the images: {sum(p.stat().st_size for p in (D / 'yolo/images/train').glob('*.png')) / 1e9:.1f} GB")
-    del rows, jobs, by_id
+        if args.shards:   # the stored notebook 18a images (exactly the committed training data)
+            S = Path(args.shards)
+            shards = [S / e2data.shard_name(k) for k in range(e2data.n_shards(len(a)))]
+            for k, sp in enumerate(shards):
+                ids = a.iloc[k * e2data.SHARD_SIZE:(k + 1) * e2data.SHARD_SIZE].image_id.tolist()
+                if not e2data.shard_ok(sp, ids):
+                    raise RuntimeError(f"{sp.name} missing or incomplete (run notebook 18a)")
+            jobs = [(str(sp), {i: by_id[i] for i in e2data.read_rows(sp).image_id}, str(D)) for sp in shards]
+            with Pool(os.cpu_count()) as pool:
+                for k, part in enumerate(pool.imap(e2train.build_shard, jobs)):
+                    rows += part
+                    if (k + 1) % 5 == 0:
+                        log(f"   {k + 1}/{len(jobs)} shards ({time.time() - t:.0f} s)")
+            got = {r["image_id"]: r["cond"] for r in rows}
+            if got != dict(zip(a.image_id, a.cond)):
+                raise RuntimeError("shard contents differ from the E2 assignment")
+        else:
+            jobs = [(r.image_id, r.file, r.cond, str(base / "WIDER_train" / "images"), by_id[r.image_id], str(D))
+                    for r in a.itertuples()]
+            with Pool(os.cpu_count()) as pool:
+                for k, row in enumerate(pool.imap(e2train.build_one, jobs, chunksize=8)):
+                    rows.append(row)
+                    if (k + 1) % 2000 == 0:
+                        log(f"   {k + 1}/{len(jobs)} images ({time.time() - t:.0f} s)")
+        m = e2train.finish(rows, D)
+        m.to_csv(OUT / "e2_train_manifest.csv", index=False)
+        used = int((m.n_faces > 0).sum())
+        log(f"   done in {time.time() - t:.0f} s: {used} images with faces used ({len(m) - used} without), "
+            f"{int(m.n_faces.sum())} faces; conditions: {m.cond.value_counts().to_dict()}")
+        log(f"   disk used by the images: {sum(p.stat().st_size for p in (D / 'yolo/images/train').glob('*.png')) / 1e9:.1f} GB")
+        (D / "done.json").write_text(json.dumps({"images_used": used, "faces": int(m.n_faces.sum())}))
+        del rows, jobs, by_id
 except Exception as e:  # noqa: BLE001
     fail("building training images", e)
 
 # ---------------------------------------------------------------- 4. training (both at once)
-log(f"4/5 training: RetinaFace on GPU 0, YOLO5Face on GPU 1, {args.budget_h} h each "
+where = ", one GPU" if args.single_gpu else ": RetinaFace on GPU 0, YOLO5Face on GPU 1"
+log(f"4/5 training ({args.only}{where}), {args.budget_h} h each "
     f"(+ speed checks). Progress is printed every 10 minutes.")
 small = args.small
 r_cmd = [sys.executable, "-u", str(REPO / "tools/kaggle/e2_retinaface.py"), "--code", str(code["Pytorch_Retinaface"]),
          "--label", str(D / "retina" / "label.txt"), "--weights", str(w_retina), "--out", str(OUT / "retinaface"),
-         "--budget-h", str(args.budget_h), "--batch", "2" if small else "8"] + \
-        (["--img", "320", "--max-epochs", "2", "--max-iters-per-epoch", "6", "--workers", "0", "--n-timed", "5"]
+         "--budget-h", str(args.budget_h), "--batch", "2" if small else "8", "--workers", str(args.workers)] + \
+        (["--img", "320", "--max-epochs", "2", "--max-iters-per-epoch", "6", "--n-timed", "5"]
          if small else []) + \
         (["--cpu"] if args.cpu else [])
 y_cmd = [sys.executable, "-u", str(REPO / "tools/kaggle/e2_yolo5face.py"), "--code", str(code["yolov5-face"]),
          "--data-dir", str(D / "yolo"), "--weights", str(w_yolo), "--out", str(OUT / "yolo5face"),
-         "--budget-h", str(args.budget_h), "--device", "cpu" if args.cpu else "0"] + \
-        (["--img", "320", "--batch", "4", "--check-images", "20", "--max-epochs", "2", "--workers", "0"] if small else [])
+         "--budget-h", str(args.budget_h), "--device", "cpu" if args.cpu else "0", "--workers", str(args.workers)] + \
+        (["--img", "320", "--batch", "4", "--check-images", "20", "--max-epochs", "2"] if small else [])
 procs = {}
-for name, cmd, gpu in (("retinaface", r_cmd, "0"), ("yolo5face", y_cmd, "1")):
+for name, cmd, gpu in (("retinaface", r_cmd, "0"), ("yolo5face", y_cmd, "0" if args.single_gpu else "1")):
+    if args.only not in ("both", name):
+        continue
     (OUT / name).mkdir(parents=True, exist_ok=True)
     f = open(OUT / name / "stdout.log", "w")
     procs[name] = (subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,

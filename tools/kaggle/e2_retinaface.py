@@ -100,7 +100,7 @@ def loader(epoch):
     g = torch.Generator(); g.manual_seed(1000 + epoch)
     return torch.utils.data.DataLoader(dataset, BATCH, shuffle=True, num_workers=args.workers,
                                        collate_fn=detection_collate, generator=g, drop_last=False,
-                                       worker_init_fn=lambda w: np.random.seed(1000 * epoch + w))
+                                       worker_init_fn=lambda w: np.random.seed(1000 * (epoch + 1) + w))  # >= 0 (check: epoch -1)
 
 
 def step(opt, images, targets):

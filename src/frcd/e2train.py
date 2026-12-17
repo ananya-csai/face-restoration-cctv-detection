@@ -56,10 +56,8 @@ def retina_rows(b: np.ndarray) -> list[str]:
     return [f"{x1:.2f} {y1:.2f} {x2 - x1:.2f} {y2 - y1:.2f}" + " -1.0" * 15 + " 1.0" for x1, y1, x2, y2 in b]
 
 
-def build_one(args) -> dict:
-    """(image_id, file, cond, images_root, rec, out_dir) -> manifest row; writes the P1 PNG + YOLO label."""
-    image_id, rel, cond, images_root, rec, out_dir = args
-    row, data = e2data.process_one((image_id, rel, cond, images_root))
+def write_p1(image_id: str, cond: str, row: dict, data: bytes, rec: dict, out_dir) -> dict:
+    """Write the P1 training image (PNG) and its YOLO label from the stored 18a bytes; manifest row."""
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     p1 = e2data.p1_input(img, int(row["scale"]))
     H, W = p1.shape[:2]
@@ -75,6 +73,27 @@ def build_one(args) -> dict:
     (out_dir / "yolo" / "images" / "train" / f"{image_id}.png").write_bytes(buf.tobytes())
     (out_dir / "yolo" / "labels" / "train" / f"{image_id}.txt").write_text("\n".join(yolo_rows(b, W, H)) + "\n")
     out["boxes"] = b
+    return out
+
+
+def build_one(args) -> dict:
+    """(image_id, file, cond, images_root, rec, out_dir) -> manifest row (rebuilds the degraded image)."""
+    image_id, rel, cond, images_root, rec, out_dir = args
+    row, data = e2data.process_one((image_id, rel, cond, images_root))
+    return write_p1(image_id, cond, row, data, rec, out_dir)
+
+
+def build_shard(args) -> list[dict]:
+    """(shard path, {image_id: WIDER record}, out_dir) -> manifest rows; uses the stored 18a images."""
+    import tarfile
+    shard, recs, out_dir = args
+    cv2.setNumThreads(1)
+    rows = e2data.read_rows(shard)
+    out = []
+    with tarfile.open(shard) as tf:
+        for r in rows.to_dict("records"):
+            data = tf.extractfile(r["member"]).read()
+            out.append(write_p1(r["image_id"], r["cond"], r, data, recs[r["image_id"]], out_dir))
     return out
 
 

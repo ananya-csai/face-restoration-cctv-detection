@@ -2509,6 +2509,83 @@ plt.tight_layout(); plt.show()
 '''),
 ]
 
+# --------------------------------------------------------------------------- 18b
+NB["18b_e2_train.ipynb"] = [
+    md("""
+# 18b — E2: fine-tune the detectors on degraded images (DECISIONS 10.9 E, E2)
+
+Fine-tunes one detector per session on the 12,880 degraded WIDER FACE **train** images built by
+notebook 18a (never our val/test images), in the form the detector sees in the study (bicubic
+upscale, P1). Budget: **4 hours of training on the L4** per detector; the number of epochs is set by
+a speed check at the start. Each finished epoch is saved on Drive (`outputs/e2_v1/`).
+
+**How to run (two sessions):**
+1. Runtime → Change runtime type → **L4 GPU** → Save.
+2. Session 1: leave `PART = 'retinaface'` → **Run all** → allow Drive. About **4.5-5 hours**.
+3. Session 2 (after session 1 has finished and disconnected): open the notebook fresh from GitHub,
+   set `PART = 'yolo5face'` → **Run all**. About **4.5-5 hours**.
+
+Keep the laptop on with this tab open (as for the long runs before). With `AUTO_DISCONNECT = True`
+the runtime disconnects by itself at the end, so no units are wasted; the output stays visible.
+Send Claude: the two **speed check** lines (about 15 minutes after the start) and the **STATUS** block.
+"""),
+    BOOT,
+    code(r'''
+# Settings
+PART = 'retinaface'      # session 1: 'retinaface'   |   session 2: 'yolo5face'
+BUDGET_H = 4.0           # training hours on the L4 (DECISIONS 10.9 E2) - do not change
+WORKERS = 4              # data-loading processes
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Checks and paths (about 2 minutes)
+!pip install -q -e . --no-deps
+!pip install -q facexlib==0.3.0 thop seaborn
+import os, json, time, torch
+from pathlib import Path
+from frcd import colab, e2data
+assert PART in ('retinaface', 'yolo5face'), "PART must be 'retinaface' or 'yolo5face'"
+assert torch.cuda.is_available(), 'needs a GPU: Runtime -> Change runtime type -> L4 GPU'
+GPU = torch.cuda.get_device_name(0)
+print('GPU:', GPU, '| CPU cores:', os.cpu_count())
+assert 'L4' in GPU, 'please choose the L4 GPU (the 4-hour budget is defined on the L4)'
+dirs = colab.drive_dirs()
+SHARDS = dirs['datasets'] / e2data.TAG
+assert (SHARDS / 'manifest.csv').exists(), 'notebook 18a output not found on Drive'
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_train')
+LABELS = base / 'wider_face_split' / 'wider_face_train_bbx_gt.txt'
+OUT = dirs['outputs'] / 'e2_v1' / f'run_{PART}'
+DONE = (OUT / 'STATUS.txt').exists() and (OUT / 'STATUS.txt').read_text().startswith('E2 TRAINING FINISHED')
+print('output folder:', OUT)
+print('ALREADY FINISHED EARLIER - nothing to run; see STATUS below' if DONE else f'ready to train {PART}')
+'''),
+    code(r'''
+# Training (about 4.5-5 hours). Progress lines every 10 minutes; the speed check after about 15 minutes.
+T_RUN = time.time()
+if not DONE:
+    !python -u tools/kaggle/run_e2.py --budget-h {BUDGET_H} --work /content/e2 --out "{OUT}" --shards "{SHARDS}" --labels "{LABELS}" --single-gpu --only {PART} --workers {WORKERS} --session-cap-h {BUDGET_H + 1.5}
+'''),
+    code(r'''
+# STATUS
+st = (OUT / 'STATUS.txt').read_text().strip() if (OUT / 'STATUS.txt').exists() else 'no status file'
+print('=' * 70)
+print('STATUS:', st)
+for f in ('plan.json', 'summary.json'):
+    q = OUT / PART / f
+    if q.exists():
+        d = json.loads(q.read_text()); d.pop('hyp', None)
+        print(f'{f}:', d)
+w = {'retinaface': OUT / 'retinaface' / 'retinaface_e2_last.pth',
+     'yolo5face': OUT / 'yolo5face' / 'train' / 'weights' / 'last.pt'}[PART]
+print('weights:', w, f'({w.stat().st_size / 1e6:.0f} MB)' if w.exists() else '(NOT FOUND)')
+print(f'this session: {(time.time() - T_RUN) / 3600:.1f} h')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
+'''),
+]
+
 # --------------------------------------------------------------------------- 20
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
