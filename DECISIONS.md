@@ -22,6 +22,7 @@ help, keep, or harm detection on degraded surveillance-style images, and why?
 
 | Detector | Source | Licence |
 | --- | --- | --- |
+| 2026-12-17 | §10.9 C details: subsets, crop sizes, 700 negative-control boxes, BRISQUE instead of NIQE | Fixed before notebook 15 is run |
 | 2026-12-16 | §10.9 A/B implementation: P4 = GFPGANer steps with facexlib helper for both restorers, seeded noise; `real_down4_s4`; notebook 20 checks | Fixed before notebook 20 is run |
 | 2026-12-16 | §10.7a DifFace: P3o reuses P3's restored crops; exact pre-run time estimate with a 16 h stop; DifFace check passed (identical to the official script) | First speed check: 898 s/image (37 h); stopped before any image was saved |
 | 2026-12-15 | §10.9 plan after the first test analysis: P4 off-the-shelf pipelines and ChokePoint x4 (post-hoc), quality notebook (H6, negative control, low-light realism), exact E1/E2/E3 designs, final analysis 16c | Address the weak points found in the test results; designs fixed before they touch test images |
@@ -571,6 +572,23 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
   P1 detections on one WIDER image equal notebook 12's (same data and code).
 - Observation from a CPU test (not a result): on small faces the helper finds few faces (score 0.97,
   eyes >= 5 px), so P4 is then close to Real-ESRGAN x2 upscaling of the whole image.
+
+**10.9 C implementation details (17 Dec 2026, before notebook 15 is run).**
+- Subsets: WIDER `stable_seed('quality_subset_v1', id)` lowest 100 test ids; real data
+  `stable_seed('quality_real_v1', id)` lowest 100 DARK FACE and 100 ChokePoint test images.
+- Arms scored: P1, P2, P3_gfpgan, P3_codeformer_0.5 (per detector), P4_gfpgan, P4_codeformer.
+  Each output is resized (bicubic) to the original size. Face PSNR/SSIM on the native crop, face LPIPS
+  on crops resized to 64x64, whole-image SSIM at a 1024 px long side, whole-image LPIPS at 512.
+- H6 uses P2 and P3 (their AP50 changes vs P1 exist from 16b); P4 is added in 16c.
+- Negative control: one background box per image for each of the 7 s4 conditions (700 boxes; §10.9 C
+  said 600, an arithmetic slip), seeded by `stable_seed('negctrl_v1', id, cond)`; hit = a detection
+  with IoU >= 0.5 and score >= the frozen operating threshold. The same box without restoration is
+  scored as the baseline.
+- **No-reference metric: BRISQUE (piq) instead of NIQE.** pyiqa (NIQE) installs many packages that
+  could change the Colab environment; piq needs only torchvision. Images at a 1024 px long side;
+  DARK FACE also with Zero-DCE (LL_) arms.
+- Low-light realism: mean luma (Y of YCrCb) and `estimate_sigma` (at a 512 px long side) of our
+  s2/s4_lowlight images vs 100 DARK FACE test images.
 
 ## 11. Change log
 

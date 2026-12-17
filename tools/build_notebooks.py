@@ -2644,6 +2644,265 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+# --------------------------------------------------------------------------- 15
+NB["15_quality_negative_control.ipynb"] = [
+    md("""
+# 15 — Image quality vs detection (H6), negative control, low-light realism (DECISIONS 10.9 C)
+
+- **Quality (H6):** 100 WIDER test images x 14 conditions. For bicubic (P1), Real-ESRGAN (P2), face
+  restoration (P3, per detector) and off-the-shelf restoration (P4): PSNR, SSIM and LPIPS against the
+  original image, on the face regions and on the whole image. Then: does better image quality go with
+  better detection? (Spearman correlation with the AP50 change from the test results.)
+- **Negative control:** random background boxes (no face) are pushed through GFPGAN/CodeFormer with a
+  standard face layout; how often does a detector then see a face there?
+- **Low-light realism:** brightness and noise of our synthetic low light vs real DARK FACE images.
+- **No-reference quality (BRISQUE)** of every pipeline on 100 DARK FACE and 100 ChokePoint test images.
+
+Saved after every image, resumable, prints STATUS and disconnects. About 2-3 hours on L4.
+**How to run:** Runtime type **L4**. **Run all.** Send Claude the speed-check line and the final
+STATUS and SUMMARY blocks.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+HOURS = 10
+MAX_HOURS = 6            # stop after the speed check if the estimate is longer
+ALLOW_LONG = False
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data, detectors, restorers and quality metrics (about 5-10 minutes)
+!pip install -q thop seaborn lpips piq PyWavelets
+import json, hashlib, subprocess, time, traceback, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, restore, runlog, study, wider_official, quality as Q, chokepoint as cp
+from frcd.offtheshelf import WholeImageRestorer
+from frcd.pipeline import run_image
+from frcd.degrade import parse_condition
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+QD = dirs['outputs'] / 'quality_v1'
+QD.mkdir(parents=True, exist_ok=True)
+AD = dirs['outputs'] / 'analysis_v1' / 'quality'
+AD.mkdir(parents=True, exist_ok=True)
+ARMS = ('P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P4_gfpgan', 'P4_codeformer')
+
+# WIDER test: the 100-image quality subset (fixed seed, DECISIONS 10.9 C)
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+test_ids = sub[sub.split == 'test'].image_id.tolist()
+QIDS = sorted(test_ids, key=lambda i: datasets.stable_seed('quality_subset_v1', i))[:100]
+S4 = [c for c in degrade.CONDITIONS if c.startswith('s4_')]
+
+# Real data (test splits): 100 DARK FACE and 100 ChokePoint images (fixed seed)
+DF = colab.darkface_local()
+dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+dtest = dsub[dsub.split == 'test']
+DIDS = sorted(dtest.image_id, key=lambda i: datasets.stable_seed('quality_real_v1', i))[:100]
+DFILE = dict(zip(dtest.image_id, dtest.file))
+A = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A / 'package_v1.zip') as z:
+        z.extractall(PKG)
+gtc = pd.read_csv(A / 'final_v1' / 'gt_final_v1.csv')
+ctest = gtc[gtc.split == 'test']
+CIDS = sorted(ctest.image.str[:-4], key=lambda i: datasets.stable_seed('quality_real_v1', i))[:100]
+
+TAU_FILE = 'configs/frozen/operating_thresholds_v1.json'
+assert hashlib.sha256(open(TAU_FILE, 'rb').read()).hexdigest() == '8db566671545f8c526e221f8f9d9a1953d9b721634a0292d0de744bb480d3bac', 'thresholds file changed'
+TAU = json.load(open(TAU_FILE))['taus']
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True)
+       for n in ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')}
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights'])}
+BG = restore.RealESRGAN(2, dirs['weights'], half=True, tile=400)
+MODELS['p4_gfpgan'] = WholeImageRestorer('gfpgan', dirs['weights'], face=MODELS['gfpgan'], bg=BG)
+MODELS['p4_codeformer'] = WholeImageRestorer('codeformer', dirs['weights'], w=0.5, face=MODELS['codeformer'], bg=BG)
+LP = Q.LPIPS('cuda')
+import piq
+def brisque(img):    # no-reference quality (lower = more natural), image resized to a 1024 px long side
+    x = torch.from_numpy(Q.long_side(img, 1024)[..., ::-1].astype(np.float32) / 255).permute(2, 0, 1)[None].cuda()
+    with torch.no_grad():
+        return float(piq.brisque(x, data_range=1.0).item())
+print('ready: WIDER', len(QIDS), '| DARK FACE', len(DIDS), '| ChokePoint', len(CIDS))
+'''),
+    code(r'''
+# One unit of work each; every function returns one saved record
+def wider_record(iid, cond):
+    img = cv2.imread(str(W['images'] / FILES[iid]))
+    s, _ = parse_condition(cond)
+    for d in DET.values():
+        d.max_side = detectors.MAX_SIDE
+    o = run_image(img, cond, iid, DET, MODELS, arms=ARMS, gt=WGT[iid], keep_images=True)
+    boxes = Q.face_boxes(*WGT[iid], s, img.shape[1], img.shape[0])
+    rows = []
+    for k, out in o['images'].items():
+        if k == 'LR':
+            continue
+        arm, _, det = k.partition('|')
+        rows.append({'arm': arm, 'det': det or 'all', **Q.score_image(img, out, boxes, LP)})
+    return {'image_id': f'{iid}|{cond}', 'iid': iid, 'cond': cond, 'rows': rows}
+
+def negctrl_record(iid, cond):
+    img = cv2.imread(str(W['images'] / FILES[iid]))
+    lr, p = degrade.degrade(img, cond, iid)
+    s = p['scale']
+    p1 = cv2.resize(lr, (lr.shape[1] * s, lr.shape[0] * s), interpolation=cv2.INTER_CUBIC)
+    sx, sy = p1.shape[1] / img.shape[1], p1.shape[0] / img.shape[0]
+    allb = np.asarray(WGT[iid][0], float).reshape(-1, 4) * [sx, sy, sx, sy]
+    box = Q.background_box(allb, p1.shape[1], p1.shape[0], np.random.default_rng(datasets.stable_seed('negctrl_v1', iid, cond)))
+    rec = {'image_id': f'{iid}|{cond}', 'iid': iid, 'cond': cond, 'box': None if box is None else box.tolist(), 'hits': {}}
+    if box is None:
+        return rec
+    imgs = {'none': p1}
+    for r in ('gfpgan', 'codeformer'):
+        imgs[r] = restore.restore_candidates(p1, Q.template_kps(box), MODELS[r], w=0.5)
+    for name, det in DET.items():
+        det.max_side = detectors.MAX_SIDE
+        for r, im in imgs.items():
+            d, _ = det.detect(im, 0.02)
+            rec['hits'][f'{r}|{name}'] = Q.hit(d, box, TAU[name])
+    return rec
+
+def real_record(ds, iid):
+    if ds == 'darkface':
+        img, cond = cv2.imread(str(DF['images'] / DFILE[iid])), 'real_lowlight_s2'
+        arms = ARMS + tuple('LL_' + a for a in ARMS)
+    else:
+        img, cond = cv2.imread(str(PKG / 'images' / f'{iid}.jpg')), 'real_s2'
+        arms = ARMS
+    for d in DET.values():
+        d.max_side = detectors.MAX_SIDE_REAL
+    o = run_image(img, cond, iid, DET, MODELS, arms=arms, keep_images=True)
+    rows = [{'arm': 'P0', 'det': 'all', 'brisque': brisque(img)}]
+    for k, out in o['images'].items():
+        if k == 'LR':
+            continue
+        arm, _, det = k.partition('|')
+        rows.append({'arm': arm, 'det': det or 'all', 'brisque': brisque(out)})
+    return {'image_id': f'{ds}|{iid}', 'ds': ds, 'iid': iid, 'rows': rows}
+
+def lowlight_rows():
+    rows = []
+    for iid in QIDS:
+        img = cv2.imread(str(W['images'] / FILES[iid]))
+        for c in ('s2_lowlight', 's4_lowlight'):
+            rows.append({'source': c, 'iid': iid, **Q.lowlight_stats(degrade.degrade(img, c, iid)[0])})
+    for iid in DIDS:
+        rows.append({'source': 'darkface_real', 'iid': iid, **Q.lowlight_stats(cv2.imread(str(DF['images'] / DFILE[iid])))})
+    return pd.DataFrame(rows)
+
+JOBS = [('wider', QD / 'wider.jsonl', [(i, c) for i in QIDS for c in degrade.CONDITIONS], wider_record),
+        ('negctrl', QD / 'negctrl.jsonl', [(i, c) for i in QIDS for c in S4], negctrl_record),
+        ('real', QD / 'real.jsonl', [('darkface', i) for i in DIDS] + [('chokepoint', i) for i in CIDS],
+         lambda a, b: real_record(a, b))]
+def key(job, a, b):
+    return f'{a}|{b}'
+print({j: len(items) for j, _, items, _ in JOBS})
+'''),
+    code(r'''
+# Checks and speed check (nothing is saved)
+t0 = time.time(); r = wider_record(QIDS[0], 's4_blur'); tw = time.time() - t0
+arms_seen = sorted({(x['arm'], x['det']) for x in r['rows']})
+print('check: arms scored on one WIDER image:', len(arms_seen), arms_seen[:4], '...')
+assert len(arms_seen) == 2 + 2 * 3 + 2, 'expected P1, P2, P4 x2 and P3 x2 restorers x 3 detectors'
+assert all(np.isfinite(x['img_psnr']) for x in r['rows'])
+p1 = [x for x in r['rows'] if x['arm'] == 'P1'][0]
+print(f"P1 on s4_blur: face PSNR {p1['face_psnr']:.1f} dB, SSIM {p1['face_ssim']:.2f}, LPIPS {p1['face_lpips']:.2f} ({p1['n_faces']} faces)")
+t0 = time.time(); _ = negctrl_record(QIDS[0], 's4_blur'); tn = time.time() - t0
+t0 = time.time(); _ = real_record('darkface', DIDS[0]); tr = time.time() - t0
+t0 = time.time(); llr = Q.lowlight_stats(cv2.imread(str(DF['images'] / DFILE[DIDS[0]]))); tl = time.time() - t0
+left = {j: len(items) - len(runlog.done_ids(path)) for j, path, items, _ in JOBS}
+est_h = (left['wider'] * tw + left['negctrl'] * tn + left['real'] * tr + 300 * tl) / 3600
+print(f'speed check: WIDER {tw:.1f} s, negative control {tn:.1f} s, real {tr:.1f} s per item; left {left} '
+      f'-> about {est_h:.1f} h, about {est_h * 2.73:.0f} units on L4')
+if est_h > MAX_HOURS and not ALLOW_LONG:
+    raise RuntimeError(f'STOPPED before the real run: {est_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
+                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+'''),
+    code(r'''
+# The real run (saved after every item; run all again to continue after a stop)
+t_run = time.time(); status, errors = 'finished', 0
+try:
+    if not (AD / 'lowlight_realism.csv').exists():
+        lowlight_rows().to_csv(AD / 'lowlight_realism.csv', index=False)
+    for job, path, items, fn in JOBS:
+        done = runlog.done_ids(path)
+        todo = [it for it in items if key(job, *it) not in done]
+        for a, b in tqdm(todo, desc=job):
+            if time.time() - t_run > HOURS * 3600:
+                status = 'STOPPED at the time limit: run all again to continue'
+                break
+            try:
+                runlog.append(path, fn(a, b))
+            except Exception:
+                errors += 1
+                runlog.append(QD / 'errors.jsonl', {'image_id': key(job, a, b), 'error': traceback.format_exc()[-2000:]})
+                if errors >= 10:
+                    raise
+        if status != 'finished':
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+print('=' * 70)
+print('STATUS:', status)
+for job, path, items, _ in JOBS:
+    print(f'{job}: {len(runlog.done_ids(path))} of {len(items)} done')
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; items skipped because of an error: {errors}')
+print('=' * 70)
+'''),
+    code(r'''
+# SUMMARY (only when everything is done): tables saved to outputs/analysis_v1/quality/
+complete = all(len(runlog.done_ids(path)) == len(items) for _, path, items, _ in JOBS)
+if complete:
+    qw = pd.DataFrame([{'iid': r['iid'], 'cond': r['cond'], **x} for r in runlog.read(QD / 'wider.jsonl') for x in r['rows']])
+    qw.to_csv(AD / 'quality_wider_rows.csv', index=False)
+    qmean = qw.groupby(['arm', 'det'])[['face_psnr', 'face_ssim', 'face_lpips', 'img_psnr', 'img_ssim', 'img_lpips']].mean()
+    qmean.to_csv(AD / 'quality_wider_means.csv')
+    M = pd.read_csv(dirs['outputs'] / 'analysis_v1' / 'test' / 'wider_test_metrics.csv')
+    h6 = Q.h6_table(qw, M, ('P2', 'P3_gfpgan', 'P3_codeformer_0.5'))
+    h6.to_csv(AD / 'h6_spearman.csv', index=False)
+    neg = pd.DataFrame([{'iid': r['iid'], 'cond': r['cond'], 'pair': k, 'hit': v}
+                        for r in runlog.read(QD / 'negctrl.jsonl') for k, v in r['hits'].items()])
+    neg[['restorer', 'det']] = neg.pair.str.split('|', expand=True)
+    negt = neg.groupby(['restorer', 'det']).hit.agg(['mean', 'size']).rename(columns={'mean': 'hit_rate', 'size': 'n'})
+    negt.to_csv(AD / 'negative_control.csv')
+    qr = pd.DataFrame([{'ds': r['ds'], 'iid': r['iid'], **x} for r in runlog.read(QD / 'real.jsonl') for x in r['rows']])
+    qr.to_csv(AD / 'brisque_real_rows.csv', index=False)
+    ll = pd.read_csv(AD / 'lowlight_realism.csv')
+    print('SUMMARY'); print('-' * 70)
+    print('Mean quality on WIDER (face regions; LPIPS lower = closer to the original):')
+    display(qmean.round(3))
+    print('H6: Spearman rho between face quality and AP50 change vs bicubic (|rho| < 0.5 = weak):')
+    display(h6.round(3))
+    print('Negative control: share of face-free boxes that a detector calls a face after restoration:')
+    display(negt.round(3))
+    print('BRISQUE on real data (no-reference; lower = more natural-looking):')
+    display(qr.groupby(['ds', 'arm']).brisque.mean().round(2).unstack(0))
+    print('Low-light realism (mean brightness 0-1, noise sigma):')
+    display(ll.groupby('source')[['mean_luma', 'noise_sigma']].median().round(4))
+else:
+    print('not complete yet: run all again to continue')
+if AUTO_DISCONNECT:
+    from google.colab import runtime
+    runtime.unassign()
+'''),
+]
+
 
 CPU_NOTEBOOKS = {"16_analysis_val.ipynb", "16b_analysis_test.ipynb", "18a_e2_train_data.ipynb"}
 

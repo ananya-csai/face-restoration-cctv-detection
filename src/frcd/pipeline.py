@@ -114,7 +114,8 @@ def h7_gate(rules: dict, arm: str, det: str, cands: np.ndarray, blur) -> np.ndar
 def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models: dict,
               arms=("P0", "P1", "P2", "P3_gfpgan", "P3_codeformer_0.5"),
               cand_mode: str = "own", cand_thr: float = 0.05, max_cands: int = 100,
-              score_thr: float = 0.02, sync=None, fp16: bool = False, gt=None) -> dict:
+              score_thr: float = 0.02, sync=None, fp16: bool = False, gt=None,
+              keep_images: bool = False) -> dict:
     """Returns {"params", "ms": {...}, "cands": {...}, "dets": {(arm, detector): (N,5)}}.
 
     Oracle arms "P3o_<restorer>" (v1.0) restore only the candidates that match a scored
@@ -144,6 +145,9 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         lr, params = degrade(img, cond, image_id)
     h, w = lr.shape[:2]
     out = {"params": params, "ms": {}, "cands": {}, "dets": {}, "lr_hw": (h, w)}
+    imgs = out.setdefault("images", {}) if keep_images else None   # notebook 15: the images each arm made
+    if imgs is not None:
+        imgs["LR"] = lr
     from .restore import align_faces, paste_faces, restore_candidates
 
     def detect_all(arm, im):
@@ -170,11 +174,15 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             p1 = cv2.resize(base, (w * s, h * s), interpolation=cv2.INTER_CUBIC)
             out["ms"][pre + "bicubic"] = 1e3 * (_tick(sync) - t0)
             p1_res = detect_all(pre + "P1", p1)
+            if imgs is not None:
+                imgs[pre + "P1"] = p1
         if "P2" in sub:
             t0 = _tick(sync)
             p2 = models[f"esr{s}"](base)
             out["ms"][pre + "realesrgan"] = 1e3 * (_tick(sync) - t0)
             detect_all(pre + "P2", p2)
+            if imgs is not None:
+                imgs[pre + "P2"] = p2
         for arm in [a for a in sub if a.startswith("P4_")]:   # off-the-shelf whole-image restoration
             m = models["p4_" + arm[3:]]
             t0 = _tick(sync)
@@ -182,6 +190,8 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             out["ms"][pre + arm + "|restore"] = 1e3 * (_tick(sync) - t0)
             out.setdefault("p4_faces", {})[pre + arm] = int(getattr(m, "last_n_faces", -1))
             detect_all(pre + arm, p4)
+            if imgs is not None:
+                imgs[pre + arm] = p4
         if not p3_arms:
             return
         own = {}   # candidates in P1-image pixel coordinates
@@ -243,6 +253,8 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
                 else:
                     p3 = restore_candidates(p1, ck, restorer, w=wgt, **kw) if len(ck) else p1
                 out["ms"][f"{pre}{arm}|restore|{g}"] = 1e3 * (_tick(sync) - t0)
+                if imgs is not None:
+                    imgs[f"{pre}{arm}|{g}"] = p3
                 targets = detectors if g == "union" else {g: detectors[g]}
                 fx, fy = W / p3.shape[1], H / p3.shape[0]
                 for name, det in targets.items():
