@@ -1,0 +1,35 @@
+"""Runs YOLO5Face `train.py` (pinned commit) with four environment fixes, nothing else changed:
+- torch.load defaults to weights_only=False (the repo's checkpoints are full pickled models;
+  PyTorch >= 2.6 refuses them by default),
+- Weights & Biases off (WANDB_MODE=disabled is set by the caller),
+- `plot_labels` (a seaborn pair plot of every training box, minutes for 150k boxes) is skipped,
+- the fork writes results and checkpoints only after epoch 20 (`... and epoch > 20:`); that
+  condition is removed (in a copy, train_e2.py) so that every epoch, and above all the last one,
+  is saved even when fewer than 21 epochs fit in the time budget.
+Usage: python yolo5face_launch.py <yolov5-face folder> <train.py arguments...>
+"""
+import functools
+import os
+import runpy
+import sys
+
+code = os.path.abspath(sys.argv[1])
+os.chdir(code)
+sys.path.insert(0, code)
+import torch  # noqa: E402
+
+torch.load = functools.partial(torch.load, weights_only=False)
+import utils.plots  # noqa: E402
+
+utils.plots.plot_labels = lambda *a, **k: None
+
+OLD = "        if rank in [-1, 0] and epoch > 20:\n"
+NEW = "        if rank in [-1, 0]:  # E2: save every epoch (fork had: and epoch > 20)\n"
+src = open(os.path.join(code, "train.py")).read()
+if src.count(OLD) != 1:
+    raise SystemExit("train.py differs from the pinned commit (save condition not found once)")
+dst = os.path.join(code, "train_e2.py")
+with open(dst, "w") as f:
+    f.write(src.replace(OLD, NEW))
+sys.argv = ["train_e2.py"] + sys.argv[2:]
+runpy.run_path(dst, run_name="__main__")

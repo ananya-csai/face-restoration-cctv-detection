@@ -590,6 +590,48 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
 - Low-light realism: mean luma (Y of YCrCb) and `estimate_sigma` (at a 512 px long side) of our
   s2/s4_lowlight images vs 100 DARK FACE test images.
 
+**10.9 E2: E2 on Kaggle, implementation details (18 Dec 2026, before any E2 training run).**
+Colab compute is kept for evaluation; training runs on Kaggle (free GPUs). Changes to §10.9 E:
+- **Platform and budget.** One Kaggle session with 2 x T4: RetinaFace on GPU 0 and YOLO5Face on
+  GPU 1 at the same time, **9 T4-hours of training each** (a T4 is about half an L4, so this
+  matches the committed "about 4 L4-hours"). The number of epochs is fixed by a speed check
+  before training (formula below); the last checkpoint is used. Notebook 18b =
+  `tools/kaggle/run_e2.py` (repo commit pinned in the run log).
+- **Training data rebuilt on Kaggle** with `frcd.e2data` (the 18a code and seeds; Kaggle cannot
+  read Drive). Same procedure, library versions logged in `e2_out/env.json`, md5 of every
+  stored image in `e2_train_manifest.csv`. Each training image is the P1 form (bicubic x s of the
+  degraded image; clean images unchanged), written once as lossless PNG (`frcd.e2train`).
+  Faces: WIDER train boxes not flagged invalid, mapped to the P1 image, clipped, >= 1 px wide and
+  high, duplicates removed; images left without a face are not used (Pytorch_Retinaface cannot
+  train on them). No landmarks: both repos mask the landmark loss for faces marked -1.
+- **RetinaFace:** the loop of Pytorch_Retinaface `train.py` (commit b984b4b7): its dataset,
+  `preproc` (840 px), MultiBoxLoss(2, 0.35, True, 0, True, 7, 0.35, False), PriorBox,
+  loss = 2 loc + conf + landmark, SGD momentum 0.9, weight decay 5e-4, no warm-up; network
+  identical to facexlib's (same 456 tensors, outputs equal, checked 18 Dec), started from the
+  facexlib weights our detector uses (SHA-256 6d1de9c2...). Learning rate 1e-4 (0.1 x 1e-3),
+  constant (the repo's decay epochs 70/90 are not reached). Batch 8 on one GPU (halved, before
+  training, only if the speed check runs out of memory). Seed 0. Epochs = floor(9 h /
+  (seconds per iteration over 30 timed iterations after 5 warm-up ones x iterations per epoch));
+  the weights are reloaded after the check.
+- **YOLO5Face:** the repo's `train.py` (pinned commit) with `hyp.finetune.yaml` + `landmark: 0.005`
+  (from hyp.scratch.yaml; the fine-tune file lacks the key the loss needs), image size 800,
+  batch 16 (8 if 16 runs out of memory in the speed check), `--noautoanchor` (keep the released
+  anchors), `--notest`. Its seed is the repo's own (2). Three changes, all to make the run
+  possible, none to the method: (1) the start file is the released model with its old training
+  state removed (epoch 118 -> -1, optimizer state dropped; the repo's own `strip_optimizer` form),
+  otherwise train.py adds our epochs to 118 and restores an old optimizer; (2) the fork saves
+  checkpoints only after epoch 20 (`and epoch > 20`); that condition is removed so the last
+  epoch is always saved; (3) environment: torch.load with weights_only=False, W&B off, the
+  label pair plot skipped. Epochs = floor(9 h / (seconds per image in a one-epoch run on 1,000
+  training images x training images)); the check run includes start-up time, so it errs short.
+- **SCRFD:** one attempt (at most 2 hours) to install its training stack on Kaggle; if it fails,
+  SCRFD has no E2 arm (limitation, as committed).
+- **Checks done before the run (18 Dec):** CPU dry run of the whole script on fake images (both
+  trainers to the end, checkpoints written); label formats checked on a real face image with the
+  released models (RetinaFace loss 0.05 loc / 0.23 conf with our label vs 4.1 / 12.8 with a
+  shifted label; YOLO5Face 0.0085 vs 0.034); unit tests `tests/test_e2train.py`.
+- Evaluation (18c, Colab) unchanged from §10.9 E.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -621,3 +663,4 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
 | 2026-12-09 | Figures: no modified WIDER FACE or DARK FACE images; qualitative figures from ChokePoint. SCRFD (buffalo_l) kept | Licence terms (`docs/licences.md`, Decisions) |
 | 2026-12-09 | v0.4: ChokePoint sequences, frame sampling, face-free negatives, box rule, `ignore` class, walk-level bootstrap | Data inspection showed one labelled person per frame and near-duplicate frames |
 | 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |
+| 2026-12-18 | §10.9 E2: E2 training on Kaggle (2 x T4, 9 T4-h per detector), data rebuilt with the 18a code, exact training settings and the three YOLO5Face run fixes | Colab units kept for evaluation; written before any E2 run |
