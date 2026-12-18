@@ -166,7 +166,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
         """P0..P3 on `base` (the degraded image, or its Zero-DCE version); arm names get `pre`."""
         if "P0" in sub:
             detect_all(pre + "P0", base)
-        p3_arms = [a for a in sub if a.startswith(("P3_", "P3o_", "P3g_"))]
+        p3_arms = [a for a in sub if a.startswith(("P3_", "P3o_", "P3g_", "P3e_"))]
         if "P1" not in sub and not p3_arms and pre:
             p1_res = None
         else:
@@ -216,11 +216,15 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
             restorer = models[restorer_name]
             oracle = arm.startswith("P3o_")
             gated = arm.startswith("P3g_")
+            e3 = arm.startswith("P3e_")
             if oracle and gt is None:
                 raise ValueError(f"{arm} needs gt=(boxes, ignore)")
             if gated and "h7_rules" not in models:
                 raise ValueError(f"{arm} needs models['h7_rules'] (the frozen H7 rules)")
-            reuse = getattr(restorer, "oracle_reuses_p3", False)
+            if e3 and "e3_gates" not in models:
+                raise ValueError(f"{arm} needs models['e3_gates'] (the frozen E3 gates, DECISIONS 10.10)")
+            # DECISIONS 10.7a (DifFace) and 10.10 E (test-B, all restorers): selected candidates reuse P3's crops
+            reuse = getattr(restorer, "oracle_reuses_p3", False) or bool(models.get("reuse_p3_crops", False))
             key_of = lambda g: (restorer_name, wgt, g)  # noqa: E731
             for g, (cd, ck) in groups.items():
                 keep = None
@@ -232,6 +236,14 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
                     keep = h7_gate(models["h7_rules"], arm, g, cd, out["cand_blur"][pre + g])
                     ck = ck[keep]
                     out.setdefault("gated_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
+                if e3:      # DECISIONS 10.10: restore only the candidates the frozen E3 gate selects
+                    gp = out.setdefault("gate_p", {})
+                    if pre + g not in gp:
+                        from .gate import crops as _crops, features as _feats
+                        gp[pre + g] = models["e3_gates"][g].prob(_crops(p1, cd), _feats(cd, out["cand_blur"][pre + g]))
+                    keep = np.asarray(gp[pre + g]) >= models["e3_gates"][g].threshold
+                    ck = ck[keep]
+                    out.setdefault("gated_n", {})[f"{pre}{arm}|{g}"] = int(keep.sum())
                 t0 = _tick(sync)
                 kw = {"fp16": True} if fp16 else {}
                 if reuse and keep is not None and key_of(g) in restored:
@@ -241,7 +253,7 @@ def run_image(img: np.ndarray, cond: str, image_id: str, detectors: dict, models
                     idx = np.flatnonzero(keep)
                     p3 = paste_faces(p1, [faces[i] for i in idx], [mats[i] for i in idx]) if len(idx) else p1
                     out.setdefault("reused", {})[f"{pre}{arm}|{g}"] = int(len(idx))
-                elif reuse and keep is None and not arm.startswith(("P3o_", "P3g_")):
+                elif reuse and keep is None and not arm.startswith(("P3o_", "P3g_", "P3e_")):
                     if len(ck):
                         crops, mats = align_faces(p1, ck)
                         faces = restorer(crops, w=wgt, **kw)

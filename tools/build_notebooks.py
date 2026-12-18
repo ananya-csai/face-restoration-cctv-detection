@@ -3032,6 +3032,208 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+NB["19b_grv_val.ipynb"] = [
+    md("""
+# 19b — GRV on the validation images, and fitting the Verify step (DECISIONS 10.10)
+
+1. **GPU part:** on the 200 WIDER **val** images (14 conditions) every detector (3 pretrained + 2 fine-tuned)
+   runs P1 and the gated restoration arms **P3e** (GFPGAN, CodeFormer w 0.5): the frozen 19a gate picks
+   candidates, only those are restored, the detector runs again. Every candidate's gate probability is logged.
+2. **CPU part (same notebook, after the GPU part):** fits every **Verify** model of DECISIONS 10.10
+   (GRV, gate-only V-P1, no-gate V-P3, oracle V-P3o, and GRV on the fine-tuned detectors) on these val
+   outputs and the notebook-12 val logs, sets each verified arm's operating threshold (1 false face per image),
+   and freezes everything as `outputs/grv_v1/grv_v1.json`. No test image is used.
+
+**How to run:** Runtime type **L4**. **Run all.** About 2.5-3.5 hours. Send Claude: the check lines, the
+speed-check line and the final STATUS block.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+HOURS = 6                # most this session may run
+MAX_HOURS = 5            # stop after the speed check if the estimate is longer
+ALLOW_LONG = False       # set True only when Claude says so
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data, detectors, restorers and the frozen E3 gates (about 5 minutes)
+!pip install -q thop seaborn
+import hashlib, json, subprocess, time, traceback, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import analysis as A, colab, datasets, degrade, detectors, gate, grv, restore, study, wider_official
+from frcd import evaluate as E
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUTG = dirs['outputs'] / 'grv_v1'
+OUTG.mkdir(parents=True, exist_ok=True)
+TAG = 'wider_val_grv'
+assert TAG.startswith('wider_val')
+FROZEN = OUTG / 'grv_v1.json'
+
+# frozen E3 gates: the repository copy and the Drive copy must agree, and every weight file its SHA-256
+E3 = dirs['outputs'] / 'e3_v1'
+FZ_TXT = Path('configs/frozen/e3_gate_v1.json').read_text()
+assert json.loads(FZ_TXT) == json.loads((E3 / 'e3_gate_v1.json').read_text()), 'E3 gate file on Drive differs from GitHub'
+FZ = json.loads(FZ_TXT)
+PRE = ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')
+FT = ('retinaface_r50_e2', 'yolo5face_m_e2')
+GATES = {}
+for n in PRE:
+    g = FZ['gates'][n]
+    assert detectors.sha256_file(E3 / g['weights']) == g['sha256'], f'{n}: gate weights changed'
+    GATES[n] = gate.Gate(torch.load(E3 / g['weights'], map_location='cpu', weights_only=False), g['threshold'], device='cuda')
+GATES['retinaface_r50_e2'], GATES['yolo5face_m_e2'] = GATES['retinaface_r50'], GATES['yolo5face_m']   # 10.10 D
+print('gate thresholds:', {n: round(FZ['gates'][n]['threshold'], 4) for n in PRE})
+
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+VIDS = sorted(sub[sub.split == 'val'].image_id)
+assert len(VIDS) == 200
+vman = pd.DataFrame({'image_id': VIDS, 'file': [FILES[i] for i in VIDS]})
+
+colab.get_yolo5face()
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in PRE}
+DET.update({n: detectors.build_e2_detector(n, dirs['weights'], dirs['outputs'] / 'e2_v1', use_gpu=True) for n in FT})
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE
+MODELS = {'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']), 'e3_gates': GATES}
+ARMS = ('P1', 'P3e_gfpgan', 'P3e_codeformer_0.5')
+RESTORERS = ('gfpgan', 'codeformer_0.5')
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'DECISIONS 10.10 (GRV val run)', 'e3_gates': {n: FZ['gates'][n]['sha256'] for n in PRE},
+        'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()}, 'gpu': torch.cuda.get_device_name(0)}
+DONE = FROZEN.exists()
+print('ALREADY FINISHED EARLIER - see STATUS below' if DONE else 'ready')
+'''),
+    code(r'''
+# Checks before any image is saved: on a WIDER val image (s4_blur)
+# (1) P1 detections identical to notebook 12 (pretrained) and 18c (fine-tuned);
+# (2) gate probabilities identical to the 19a val table (same candidates, same gate).
+if not DONE:
+    i0 = VIDS[0]
+    o = run_image(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0, DET, MODELS, arms=ARMS, gt=WGT[i0])
+    L12 = study.read_condition(OUTD, 'wider_val', 's4_blur')[i0]
+    L18 = study.read_condition(OUTD, 'wider_val_e2', 's4_blur')[i0]
+    same = lambda a, b: a.shape == b.shape and np.allclose(a, b, atol=1e-3)
+    ok1 = {n: same(np.asarray((L12 if n in PRE else L18)['dets'][f'P1|{n}'], float).reshape(-1, 5), o['dets'][('P1', n)])
+           for n in DET}
+    V19 = pd.read_csv(E3 / 'val_candidates.csv.gz')
+    ok2 = {}
+    for n in PRE:
+        v = V19[(V19.cond == 's4_blur') & (V19.image_id == i0) & (V19.det == n)].sort_values('cand')
+        ok2[n] = len(v) == len(o['gate_p'][n]) and np.allclose(v.p_gate.to_numpy(), o['gate_p'][n], atol=1e-5)
+    print('check 1: P1 detections identical to notebooks 12 / 18c:', ok1)
+    print('check 2: gate probabilities identical to 19a:', ok2, '| restored per arm:', o['gated_n'])
+    assert all(ok1.values()) and all(ok2.values()), 'a check failed: send Claude a screenshot'
+    del L12, L18, V19
+'''),
+    code(r'''
+# Speed check (nothing is saved): two val images, then an estimate for everything left
+if not DONE:
+    _ = run_image(cv2.imread(str(W['images'] / FILES[VIDS[1]])), 's2_none', VIDS[1], DET, MODELS, arms=ARMS)   # warm-up
+    t0, k = time.time(), 0
+    for i in (VIDS[50], VIDS[150]):
+        for c in ('s2_blur', 's4_compound'):
+            _ = run_image(cv2.imread(str(W['images'] / FILES[i])), c, i, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize)
+            k += 1
+    sec = (time.time() - t0) / k + 0.05
+    left = sum(200 - study.count_done(OUTD, TAG, c, VIDS) for c in degrade.CONDITIONS)
+    left_h = left * sec / 3600 + 0.4                       # + about 25 min for the fitting part
+    print(f'speed check: {sec:.2f} s per image-condition -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
+    if left_h > MAX_HOURS and not ALLOW_LONG:
+        raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
+                           'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+'''),
+    code(r'''
+# 1. GPU part: P1 + P3e for the 5 detectors on WIDER val (non-LL, DECISIONS 10.10 E)
+t_run = time.time()
+status, errors = 'finished', 0
+if not DONE:
+    try:
+        for attempt in (1, 2):
+            counts = study.run_shard(vman, W['images'], OUTD, TAG, list(degrade.CONDITIONS), DET, MODELS, ARMS, 0, 1,
+                                     'own', False, torch.cuda.synchronize, tqdm, HOURS * 3600 - (time.time() - t_run),
+                                     gt=WGT, meta=META, add_ll=False)
+            errors += counts.get('errors', 0)
+            missing = sum(200 - study.count_done(OUTD, TAG, c, VIDS) for c in degrade.CONDITIONS)
+            if counts.get('stopped_early') or not missing:
+                break
+            print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+    except Exception:
+        status = 'ERROR: send Claude a screenshot of the text below'
+        traceback.print_exc()
+'''),
+    code(r'''
+# 2. CPU part: fit every Verify model on val (DECISIONS 10.10 A, B, D), operating thresholds, freeze (about 25 min)
+if not DONE and status == 'finished':
+    try:
+        X, Y, DD = {}, {}, {}           # key -> inputs, labels, [(cond, image_id, dets)]
+        def add(key, cond, i, feats, dets):
+            X.setdefault(key, []).append(feats); Y.setdefault(key, []).append(grv.det_labels(dets, *WGT[i]))
+            DD.setdefault(key, []).append((i, dets, feats))
+        for cond in tqdm(degrade.CONDITIONS, desc='reading val logs'):
+            G = study.read_condition(OUTD, TAG, cond)
+            N = study.read_condition(OUTD, 'wider_val', cond)
+            assert set(G) == set(VIDS) and set(VIDS) <= set(N), f'{cond}: val logs incomplete'
+            for i in VIDS:
+                for n in PRE:
+                    gp, cd = G[i]['gate_p'][n], G[i]['cands'][n]
+                    add(f'V-P1|{n}', cond, i, *grv.record_features(G[i], cond, 'P1', n, gp))
+                    for r in RESTORERS:
+                        add(f'GRV|{r}|{n}', cond, i, *grv.record_features(G[i], cond, f'P3e_{r}', n, gp))
+                        add(f'V-P3|{r}|{n}', cond, i, *grv.record_features(N[i], cond, f'P3_{r}', n, gp, cands_p1=cd))
+                        add(f'V-P3o|{r}|{n}', cond, i, *grv.record_features(N[i], cond, f'P3o_{r}', n, gp, cands_p1=cd))
+                for n in FT:
+                    for r in RESTORERS:
+                        add(f'GRV|{r}|{n}', cond, i, *grv.record_features(G[i], cond, f'P3e_{r}', n, G[i]['gate_p'][n]))
+            del G, N
+        out = {'version': 1, 'fit_on': 'WIDER val, 200 images x 14 conditions, non-LL', 'fppi_budget': A.FPPI_BUDGET,
+               'e3_gates': META['e3_gates'], 'commit': META['commit'], 'models': {}}
+        for key in sorted(X):
+            Xk, Yk = np.concatenate(X[key]), np.concatenate(Y[key])
+            m = grv.fit(Xk, Yk, grv.NO_BIC if key.startswith('V-P1') else grv.ALL)
+            recs_k = [E.match_image(grv.rescore(m, d, f), *WGT[i]) for i, d, f in DD[key]]
+            m['tau'] = E.threshold_at_fppi(recs_k, A.FPPI_BUDGET)
+            out['models'][key] = m
+        FROZEN.write_text(json.dumps(out, indent=1))
+    except Exception:
+        status = 'ERROR in the fitting part: send Claude a screenshot of the text below'
+        traceback.print_exc()
+'''),
+    code(r'''
+# STATUS
+print('=' * 70)
+prog = study.progress_table(OUTD, TAG, list(degrade.CONDITIONS), 200)
+if FROZEN.exists():
+    fz = json.loads(FROZEN.read_text())
+    print('STATUS: GRV VERIFY MODELS FROZEN |', len(fz['models']), 'models')
+    for k, m in fz['models'].items():
+        print(f"  {k:38s} n {m['n']:7d} pos {m['n_pos']:6d} tau {m['tau']:.3f} coef {[round(c, 2) for c in m['coef']]}")
+else:
+    print('STATUS:', status if not DONE else 'unknown')
+    print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {errors}')
+print('val images done:', int(prog.done.sum()), 'of', 200 * 14)
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)
