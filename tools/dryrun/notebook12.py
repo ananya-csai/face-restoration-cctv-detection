@@ -44,6 +44,7 @@ torch.cuda.reset_peak_memory_stats = lambda: None
 torch.cuda.max_memory_allocated = lambda: 5e9
 torch.cuda.empty_cache = lambda: None
 gc = types.ModuleType('google.colab'); rt = types.ModuleType('google.colab.runtime')
+gc.drive = types.SimpleNamespace(flush_and_unmount=lambda: print('[drive.flush_and_unmount called]'))
 UNASSIGNED = []
 rt.unassign = lambda: UNASSIGNED.append(1); gc.runtime = rt
 sys.modules.setdefault('google', types.ModuleType('google')); sys.modules['google.colab'] = gc

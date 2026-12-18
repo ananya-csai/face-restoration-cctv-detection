@@ -33,6 +33,7 @@ torch.cuda.get_device_name = lambda i=0: 'NVIDIA L4'
 gr = types = None
 import types as _t
 gc = _t.ModuleType('google.colab'); gc.runtime = _t.SimpleNamespace(unassign=lambda: print('[runtime.unassign called]'))
+gc.drive = _t.SimpleNamespace(flush_and_unmount=lambda: print('[drive.flush_and_unmount called]'))
 sys.modules['google'] = _t.ModuleType('google'); sys.modules['google.colab'] = gc
 
 nb = json.load(open(REPO / 'notebooks/18b_e2_train.ipynb'))

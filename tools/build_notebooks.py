@@ -1461,7 +1461,8 @@ display(prog)
 print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
 print('=' * 70)
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]
@@ -1634,7 +1635,8 @@ display(prog)
 print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'images')
 print('=' * 70)
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]
@@ -1830,7 +1832,8 @@ print('=' * 70)
 if PART == 'difface':
     MODELS['difface'].close()
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]
@@ -2581,7 +2584,8 @@ print('weights:', w, f'({w.stat().st_size / 1e6:.0f} MB)' if w.exists() else '(N
 print(f'this session: {(time.time() - T_RUN) / 3600:.1f} h')
 print('=' * 70)
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]
@@ -2795,7 +2799,8 @@ display(prog)
 print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
 print('=' * 70)
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]
@@ -3054,7 +3059,8 @@ if complete:
 else:
     print('not complete yet: run all again to continue')
 if AUTO_DISCONNECT:
-    from google.colab import runtime
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
     runtime.unassign()
 '''),
 ]

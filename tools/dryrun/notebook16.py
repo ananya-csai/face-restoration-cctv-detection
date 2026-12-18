@@ -70,6 +70,7 @@ for f, v in dict(is_available=lambda: True, get_device_name=lambda i=0: 'FAKE', 
                  reset_peak_memory_stats=lambda: None, max_memory_allocated=lambda: 1e9, empty_cache=lambda: None).items():
     setattr(torch.cuda, f, v)
 gc = types.ModuleType('google.colab'); rt = types.ModuleType('google.colab.runtime')
+gc.drive = types.SimpleNamespace(flush_and_unmount=lambda: print('[drive.flush_and_unmount called]'))
 rt.unassign = lambda: None; gc.runtime = rt
 sys.modules.setdefault('google', types.ModuleType('google')); sys.modules['google.colab'] = gc; sys.modules['google.colab.runtime'] = rt
 import os; os.chdir(REPO)
