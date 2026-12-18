@@ -590,6 +590,32 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
 - Low-light realism: mean luma (Y of YCrCb) and `estimate_sigma` (at a 512 px long side) of our
   s2/s4_lowlight images vs 100 DARK FACE test images.
 
+**10.9 F1: E3 gate implementation details (18 Dec 2026, notebook 19a, before any gate is trained).**
+- Run before the 21 Dec meeting because the E3 design is already committed (§10.9 F, 15 Dec) and uses
+  WIDER train + val only; GRV (§10.10) uses this gate unchanged. If the design changes on 21 Dec, the gate is
+  retrained and both versions are reported.
+- Candidates: for each pretrained detector, the P3 rule on the P1 image (detect at score >= 0.02, keep
+  >= 0.05, at most 100, highest first; `gate.candidates`), on all 12,880 images of the 18a shards (clean ones
+  included; P1 form = bicubic x s of the stored image). 19a first checks on a WIDER val image that its
+  candidates and blur values equal notebook 12's logged P3 candidates.
+- Labels: `analysis.candidate_kind` with the WIDER train boxes mapped to the P1 image; invalid-flagged
+  boxes are the ignored faces. Face = IoU >= 0.5 to a non-ignored face (and not >= 0.5 to an ignored one);
+  background = IoU < 0.3 to every box; others left out of training.
+- Inputs: RGB crop of the box enlarged 1.5 x around its centre (outside the image: black), resized to
+  32 x 32 with INTER_AREA, scaled to [-0.5, 0.5]; log box height (P1 pixels), P1 score, blur (H7 blur),
+  standardised with the training mean and std of that detector.
+- Network: 3 blocks (3x3 conv, batch norm, ReLU, 2x2 max pool) of 16/32/64 channels, global average
+  pooling, concatenated with the 3 inputs, Linear 67 -> 32, ReLU, Linear 32 -> 1.
+- Training: BCE with positive weight n_bg / n_face, Adam lr 1e-3, batch 512, 10 epochs, seed 0
+  (deterministic cuDNN), no augmentation, last epoch kept. In-sample train AUC printed as a sanity check.
+- Threshold: WIDER val (200 images x 14 conditions), non-LL P1 candidates labelled with the val ground
+  truth (Hard-list rule): the highest t with at least 90% of true-face candidates at p >= t. The same
+  threshold is used for LL_ candidates in P3e/GRV. Val AUC (face vs background), the share of background
+  candidates selected, and every val candidate with its gate probability are saved (descriptive; the
+  comparison with the H7 logistic inputs is done in 16c).
+- Frozen: `outputs/e3_v1/e3_gate_v1.json` (thresholds, SHA-256 of each `gate_<det>.pt`, training facts),
+  copied to `configs/frozen/` before any test image goes through a gate.
+
 **10.9 E2: E2 implementation details (18 Dec 2026, before any E2 result).**
 Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 - **Platform and budget: Colab L4, one detector per session, 4 L4-hours of training each** (as
@@ -713,3 +739,4 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 | 2026-12-18 | §10.9 E2: E2 exact training settings, the YOLO5Face run fixes; Colab L4, 4 L4-h per detector, on the 18a shards. A first Kaggle attempt failed at the start (our worker-seed bug) and is not used | Written before any E2 result |
 | 2026-12-18 | §10.9 E2: training facts of both 18b runs (YOLO5Face used about 1.4 of 4 L4-hours: the speed check over-estimated; epoch count kept as committed); 18c evaluation details (E2 loaders, arms, ChokePoint condition name, threshold step, checks) | Written before any E2 detection is computed |
 | 2026-12-18 | E2 operating thresholds frozen (from 18c val logs) | Before any E2 test metric |
+| 2026-12-18 | §10.9 F1: E3 gate implementation details (notebook 19a), run before the 21 Dec meeting (design already committed in §10.9 F; train + val only) | Written before any gate is trained |

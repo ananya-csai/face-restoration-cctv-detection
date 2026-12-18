@@ -2824,6 +2824,214 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+NB["19a_e3_gate.ipynb"] = [
+    md("""
+# 19a — The learned restore-or-not gate (E3, DECISIONS 10.9 F and F1)
+
+For each pretrained detector (RetinaFace, SCRFD, YOLO5Face) a small CNN learns to tell **true faces**
+from **background** among the detector's P3 candidates (score >= 0.05, at most 100 per image). It sees the
+candidate's image crop plus three numbers (box height, detector score, blur). It is the **Gate** of GRV
+and the arm P3e.
+
+1. **Training data:** candidates of each detector on the 12,880 degraded WIDER **train** images of
+   notebook 18a (never our val/test images), labelled true face / background from the WIDER train boxes.
+2. **Training:** one gate per detector, 10 epochs, seed 0, class-balanced loss, last epoch kept.
+3. **Threshold:** on the 200 WIDER **val** images (14 conditions), the highest threshold that still selects
+   at least 90% of true-face candidates.
+4. **Frozen:** weights + thresholds saved as `outputs/e3_v1/e3_gate_v1.json` (Claude copies it to GitHub).
+
+No test image is used. **How to run:** Runtime type **L4**. **Run all.** About 1-1.5 hours. Send Claude:
+the check line, the training-data summary, the training losses and the final STATUS block.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data and detectors (about 5-10 minutes: copies the 18a images from Drive)
+!pip install -q thop seaborn
+import json, shutil, subprocess, tarfile, time, traceback, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, e2data, gate, study, wider_official
+from frcd.pipeline import candidate_blur
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUT = dirs['outputs'] / 'e3_v1'
+OUT.mkdir(parents=True, exist_ok=True)
+FROZEN = OUT / 'e3_gate_v1.json'
+DONE = FROZEN.exists()
+print('ALREADY FINISHED EARLIER - nothing to run; see STATUS below' if DONE else 'ready')
+
+# WIDER train boxes (all, incl. invalid-flagged = ignored) and the 18a shards (copied to the local disk)
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_train')
+TR = {r['image_id']: r for r in datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_train_bbx_gt.txt')}
+SH = dirs['datasets'] / e2data.TAG
+man = pd.read_csv(SH / 'manifest.csv')
+assert len(man) == len(TR) == 12880, (len(man), len(TR))
+LOCAL = Path('/content/e3_shards')
+LOCAL.mkdir(exist_ok=True)
+SHARDS = []
+if not DONE:
+    for k in range(e2data.n_shards(len(man))):
+        ids = man.image_id.iloc[k * e2data.SHARD_SIZE:(k + 1) * e2data.SHARD_SIZE].tolist()
+        dst = LOCAL / e2data.shard_name(k)
+        if not e2data.shard_ok(dst, ids):
+            shutil.copy(SH / e2data.shard_name(k), dst)
+        assert e2data.shard_ok(dst, ids), f'shard {k} incomplete on Drive: send Claude a screenshot'
+        SHARDS.append(dst)
+    print('training shards:', len(SHARDS), '| images:', len(man))
+
+# WIDER val (200 images of wider_subset_v2; Hard-list rule as everywhere)
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+VIDS = sorted(sub[sub.split == 'val'].image_id)
+assert len(VIDS) == 200
+
+colab.get_yolo5face()
+NAMES = ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')
+DET = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in NAMES}
+for d in DET.values():
+    d.max_side = detectors.MAX_SIDE
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'detector_weights': {n: getattr(d, 'weights', None) for n, d in DET.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+'''),
+    code(r'''
+# Check before training: on a WIDER val image, this notebook's candidates and blur values equal the ones
+# notebook 12 logged for P3 (same detector code, same degradation, same candidate rule)
+if not DONE:
+    L12 = study.read_condition(OUTD, 'wider_val', 's4_blur')
+    i0 = VIDS[0]
+    lr, _ = degrade.degrade(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0)
+    p1 = cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC)
+    ok = {}
+    for n, d in DET.items():
+        cd, _ = gate.candidates(d, p1)
+        logged = np.asarray(L12[i0]['cands'][n], float).reshape(-1, 5)
+        ok[n] = (cd.shape == logged.shape and np.allclose(cd, logged, atol=1e-3)
+                 and np.allclose(candidate_blur(p1, cd), L12[i0]['cand_blur'][n], atol=1e-4))
+    print('check: candidates and blur identical to notebook 12:', ok)
+    assert all(ok.values()), 'candidates differ from notebook 12: send Claude a screenshot'
+    del L12
+'''),
+    code(r'''
+# 1. Training data: candidates of each detector on the 12,880 degraded WIDER train images (about 30-40 min)
+t0 = time.time()
+if not DONE:
+    C = {n: [] for n in NAMES}; F = {n: [] for n in NAMES}; Y = {n: [] for n in NAMES}; T = {n: [] for n in NAMES}
+    for sh in tqdm(SHARDS, desc='shards'):
+        rows = e2data.read_rows(sh)
+        with tarfile.open(sh) as tf:
+            for r in rows.to_dict('records'):
+                img = cv2.imdecode(np.frombuffer(tf.extractfile(r['member']).read(), np.uint8), cv2.IMREAD_COLOR)
+                p1 = e2data.p1_input(img, int(r['scale']))
+                rec = TR[r['image_id']]
+                gtb = e2data.boxes_to_input(rec['boxes'], r)            # all boxes, P1 pixels
+                for n, d in DET.items():
+                    cd, cr, ft = gate.image_inputs(d, p1)
+                    y = gate.labels(cd, gtb, rec['ignore'])
+                    for k in range(len(cd)):
+                        T[n].append((r['image_id'], r['cond'], k, *cd[k].tolist(), *ft[k].tolist(), int(y[k])))
+                    m = y >= 0
+                    C[n].append(cr[m]); F[n].append(ft[m]); Y[n].append(y[m])
+    summary = {}
+    for n in NAMES:
+        C[n] = np.concatenate(C[n]); F[n] = np.concatenate(F[n]).astype(np.float32); Y[n] = np.concatenate(Y[n])
+        tab = pd.DataFrame(T[n], columns=['image_id', 'cond', 'cand', 'x1', 'y1', 'x2', 'y2', 'score',
+                                          'log_h', 's_u', 'blur', 'label'])
+        tab.to_csv(OUT / f'train_candidates_{n}.csv.gz', index=False)
+        summary[n] = {'candidates': len(tab), 'face': int((tab.label == 1).sum()), 'background': int((tab.label == 0).sum()),
+                      'left_out': int((tab.label == -1).sum())}
+        T[n] = None
+    print(f'training data ({(time.time() - t0) / 60:.0f} min):')
+    for n, s in summary.items():
+        print(f'  {n}: {s}')
+    for n, s in summary.items():
+        assert s['face'] >= 1000 and s['background'] >= 1000, f'{n}: too few labelled candidates - send Claude a screenshot'
+'''),
+    code(r'''
+# 2. Train one gate per detector (10 epochs each, about 2-5 min each)
+if not DONE:
+    CK = {}
+    for n in NAMES:
+        print(n, f'({len(Y[n])} candidates, {int(Y[n].sum())} faces)')
+        CK[n] = gate.train(C[n], F[n], Y[n], epochs=10, batch=512, lr=1e-3, seed=0, device='cuda')
+        torch.save(CK[n], OUT / f'gate_{n}.pt')
+        p = gate.Gate(CK[n], device='cuda').prob(C[n], F[n])
+        CK[n]['train_auc'] = gate.auc(p, Y[n])
+        print(f'   train AUC {CK[n]["train_auc"]:.3f} (in-sample, a sanity check only)')
+    del C, F, Y
+'''),
+    code(r'''
+# 3. Thresholds on WIDER val (200 images x 14 conditions, non-LL), then freeze (about 10 min)
+if not DONE:
+    G = {n: gate.Gate(CK[n], device='cuda') for n in NAMES}
+    rows = []
+    for cond in tqdm(degrade.CONDITIONS, desc='val conditions'):
+        s, _ = degrade.parse_condition(cond)
+        for i in VIDS:
+            img = cv2.imread(str(W['images'] / FILES[i]))
+            lr, _ = degrade.degrade(img, cond, i)
+            p1 = cv2.resize(lr, (lr.shape[1] * s, lr.shape[0] * s), interpolation=cv2.INTER_CUBIC)
+            fx, fy = img.shape[1] / p1.shape[1], img.shape[0] / p1.shape[0]
+            for n, d in DET.items():
+                cd, cr, ft = gate.image_inputs(d, p1)
+                if not len(cd):
+                    continue
+                co = cd.copy(); co[:, [0, 2]] *= fx; co[:, [1, 3]] *= fy
+                y = gate.labels(co, *WGT[i])
+                p = G[n].prob(cr, ft)
+                for k in range(len(cd)):
+                    rows.append((cond, i, n, k, *cd[k].tolist(), *ft[k].tolist(), float(p[k]), int(y[k])))
+    V = pd.DataFrame(rows, columns=['cond', 'image_id', 'det', 'cand', 'x1', 'y1', 'x2', 'y2', 'score',
+                                    'log_h', 's_u', 'blur', 'p_gate', 'label'])
+    V.to_csv(OUT / 'val_candidates.csv.gz', index=False)
+    out = {'version': 1, 'select_share': gate.SELECT_SHARE, 'crop': gate.CROP, 'expand': gate.EXPAND,
+           'thresholds_from': 'WIDER val, 200 images x 14 conditions, non-LL P1 candidates', 'gates': {}, 'meta': META}
+    for n in NAMES:
+        v = V[V.det == n]
+        thr = gate.threshold_for_share(v.p_gate[v.label == 1].to_numpy())
+        lab = v[v.label >= 0]
+        out['gates'][n] = {
+            'weights': f'gate_{n}.pt', 'sha256': detectors.sha256_file(OUT / f'gate_{n}.pt'), 'threshold': thr,
+            'n_train': CK[n]['n'], 'n_train_face': CK[n]['n_face'], 'pos_weight': CK[n]['pos_weight'],
+            'loss': CK[n]['loss'], 'train_auc': CK[n]['train_auc'],
+            'val_auc': gate.auc(lab.p_gate.to_numpy(), lab.label.to_numpy()),
+            'val_face_selected': float((v.p_gate[v.label == 1] >= thr).mean()),
+            'val_bg_selected': float((v.p_gate[v.label == 0] >= thr).mean()),
+            'val_candidates': int(len(v))}
+    FROZEN.write_text(json.dumps(out, indent=1))
+'''),
+    code(r'''
+# STATUS
+print('=' * 70)
+if FROZEN.exists():
+    fz = json.loads(FROZEN.read_text())
+    print('STATUS: E3 GATES FROZEN')
+    for n, g in fz['gates'].items():
+        print(f"{n}: threshold {g['threshold']:.4f} | val: faces selected {g['val_face_selected']:.3f}, "
+              f"background selected {g['val_bg_selected']:.3f}, AUC {g['val_auc']:.3f} | "
+              f"train {g['n_train']} ({g['n_train_face']} faces), last loss {g['loss'][-1]:.4f} | sha256 {g['sha256'][:12]}")
+else:
+    print('STATUS: NOT FINISHED - send Claude a screenshot')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)
