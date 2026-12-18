@@ -675,6 +675,9 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
   exactly notebook 12's P1 detections on a WIDER test image (so only the weights differ); the E2 detections
   differ from the pretrained ones; each E2 detector scores >= 0.5 on the largest face of a clean WIDER val
   image (s2_none), a sanity check of loading only.
+- **18c run (18 Dec, 0.8 L4-hours):** both checks passed; 12,658 of 12,658 image-conditions saved, 0 errors.
+  E2 operating thresholds (val only): RetinaFace-E2 0.2731, YOLO5Face-E2 0.2801, frozen in
+  `configs/frozen/operating_thresholds_e2_v1.json` before any test image is scored (16c).
 
 ## 11. Change log
 
@@ -709,3 +712,4 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 | 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |
 | 2026-12-18 | §10.9 E2: E2 exact training settings, the YOLO5Face run fixes; Colab L4, 4 L4-h per detector, on the 18a shards. A first Kaggle attempt failed at the start (our worker-seed bug) and is not used | Written before any E2 result |
 | 2026-12-18 | §10.9 E2: training facts of both 18b runs (YOLO5Face used about 1.4 of 4 L4-hours: the speed check over-estimated; epoch count kept as committed); 18c evaluation details (E2 loaders, arms, ChokePoint condition name, threshold step, checks) | Written before any E2 detection is computed |
+| 2026-12-18 | E2 operating thresholds frozen (from 18c val logs) | Before any E2 test metric |

@@ -1,0 +1,12 @@
+{
+ "fppi_budget": 1.0,
+ "taus": {
+  "retinaface_r50_e2": 0.27312228083610535,
+  "yolo5face_m_e2": 0.2800518572330475
+ },
+ "from": "WIDER val P1, 14 conditions, E2 detectors",
+ "weights": {
+  "retinaface_r50_e2": "b503db7ab256219e155966c208917a2951c2bbe5488424fafefb3333d12eefa7",
+  "yolo5face_m_e2": "25be281be2cbc9e9450cf8a0308ea90aba287f1ac865433c85bc825329b4edc5"
+ }
+}
