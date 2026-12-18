@@ -1,8 +1,10 @@
-"""Runs YOLO5Face `train.py` (pinned commit) with four environment fixes, nothing else changed:
+"""Runs YOLO5Face `train.py` (pinned commit) with five environment fixes, nothing else changed:
 - torch.load defaults to weights_only=False (the repo's checkpoints are full pickled models;
   PyTorch >= 2.6 refuses them by default),
 - Weights & Biases off (WANDB_MODE=disabled is set by the caller),
 - `plot_labels` (a seaborn pair plot of every training box, minutes for 150k boxes) is skipped,
+- NumPy >= 2.4 removed np.trapz (renamed np.trapezoid, same function); the repo's AP code
+  (utils/metrics.py) calls np.trapz, so the old name is pointed at the new one,
 - the fork writes results and checkpoints only after epoch 20 (`... and epoch > 20:`); that
   condition is removed (in a copy, train_e2.py) so that every epoch, and above all the last one,
   is saved even when fewer than 21 epochs fit in the time budget.
@@ -16,8 +18,11 @@ import sys
 code = os.path.abspath(sys.argv[1])
 os.chdir(code)
 sys.path.insert(0, code)
+import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
+if not hasattr(np, "trapz"):
+    np.trapz = np.trapezoid
 torch.load = functools.partial(torch.load, weights_only=False)
 import utils.plots  # noqa: E402
 
