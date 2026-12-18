@@ -795,6 +795,10 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   (before any test-B image is saved) estimates more than 24 L4-hours, n = 400 (same function and seed).
   P3g, P4 and DifFace are not run on test-B.
 - *16c:* everything above plus §10.8 / §10.9 H; test-B reported separately (never pooled with test-A).
+- **19b run (18-19 Dec, L4, about 4 h incl. fitting; commit 931bc12):** both checks passed; 2,800 of 2,800 val
+  image-conditions; 25 verify models frozen (`configs/frozen/grv_v1.json`) before 19c. Fact for the transfer
+  test: the fine-tuned detectors log far more low-score detections (verify fitting rows: RetinaFace-E2 about
+  1.1-1.4 M vs 28 k for RetinaFace) and their gate selects more candidates (24 vs 2 on the check image).
 - *Notebook 21 details (18 Dec, before any test-B image):* the face-size quartile bins of `select_wider_subset`
   are computed on the remaining pool (WIDER val minus the 800); the manifest is saved as
   `manifests/wider_testB_v1_n<N>.csv` and the size decision as `manifests/wider_testB_size.json` (written once,
