@@ -627,10 +627,13 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
   state removed (epoch 118 -> -1, optimizer state dropped; the repo's own `strip_optimizer` form),
   otherwise train.py adds our epochs to 118 and restores an old optimizer; (2) the fork saves
   checkpoints only after epoch 20 (`and epoch > 20`); that condition is removed so the last
-  epoch is always saved; (3) environment: torch.load with weights_only=False, W&B off, the
-  label pair plot skipped, and `np.trapz` pointed at `np.trapezoid` (NumPy >= 2.4 removed the old
-  name; the repo's AP code uses it). The first YOLO5Face session (18 Dec, 13:50) stopped at the end
-  of its one-epoch speed check on that missing name, before any training; rerun after the fix. Epochs = floor(4 h / (seconds per image in a one-epoch run on 1,000
+  epoch is always saved; (3) environment: torch.load with weights_only=False, W&B blocked (train.py
+  then runs with wandb = None), the label pair plot skipped, and `np.trapz` pointed at
+  `np.trapezoid` (NumPy >= 2.4 removed the old name; the repo's AP code uses it). Two YOLO5Face
+  starts on 18 Dec stopped in the speed check, before any training: at 13:50 on the missing
+  np.trapz; at 14:10 because wandb, pre-installed on Colab, read a batch picture that was still
+  being written to Drive (WANDB_MODE=disabled did not prevent this). Both fixed, retested with
+  wandb installed and on real face images; then rerun. Epochs = floor(4 h / (seconds per image in a one-epoch run on 1,000
   training images x training images)); the check run includes start-up time, so it errs short.
 - **SCRFD:** one attempt (at most 2 hours) to install its training stack on Colab; if it fails,
   SCRFD has no E2 arm (limitation, as committed).

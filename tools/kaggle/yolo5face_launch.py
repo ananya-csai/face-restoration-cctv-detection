@@ -1,7 +1,9 @@
 """Runs YOLO5Face `train.py` (pinned commit) with five environment fixes, nothing else changed:
 - torch.load defaults to weights_only=False (the repo's checkpoints are full pickled models;
   PyTorch >= 2.6 refuses them by default),
-- Weights & Biases off (WANDB_MODE=disabled is set by the caller),
+- Weights & Biases off: the module is blocked, so train.py's `import wandb` fails and it runs with
+  wandb = None (WANDB_MODE=disabled alone was not enough: with wandb installed, as on Colab, train.py
+  still opened its batch pictures for wandb while they were being written and crashed),
 - `plot_labels` (a seaborn pair plot of every training box, minutes for 150k boxes) is skipped,
 - NumPy >= 2.4 removed np.trapz (renamed np.trapezoid, same function); the repo's AP code
   (utils/metrics.py) calls np.trapz, so the old name is pointed at the new one,
@@ -14,6 +16,8 @@ import functools
 import os
 import runpy
 import sys
+
+sys.modules["wandb"] = None   # makes `import wandb` raise ImportError -> train.py uses wandb = None
 
 code = os.path.abspath(sys.argv[1])
 os.chdir(code)
