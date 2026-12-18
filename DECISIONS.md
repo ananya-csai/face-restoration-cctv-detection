@@ -795,6 +795,13 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   (before any test-B image is saved) estimates more than 24 L4-hours, n = 400 (same function and seed).
   P3g, P4 and DifFace are not run on test-B.
 - *16c:* everything above plus §10.8 / §10.9 H; test-B reported separately (never pooled with test-A).
+- *Notebook 21 details (18 Dec, before any test-B image):* the face-size quartile bins of `select_wider_subset`
+  are computed on the remaining pool (WIDER val minus the 800); the manifest is saved as
+  `manifests/wider_testB_v1_n<N>.csv` and the size decision as `manifests/wider_testB_size.json` (written once,
+  at the first speed check, before any test-B image is saved). Checks before saving: P1 on a test-A image
+  identical to notebook 12 / 18c; P3o with reused P3 crops equal to notebook 12's P3o (boxes with score >= 0.1,
+  tolerance 0.01: restored images can differ by GPU rounding). Order: the fine-tuned detectors' P1 first, then
+  the pretrained arms; at most 22 h per session, resumable.
 
 ## 11. Change log
 

@@ -3482,6 +3482,192 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+NB["21_test_b.ipynb"] = [
+    md("""
+# 21 — Test-B: a second, fresh test set (DECISIONS 10.10 E)
+
+**600 new WIDER val images** that were never used (not among the 800 of `wider_subset_v2`), chosen by the same
+face-size-stratified rule with seed `testB_v1`, 14 conditions. Pretrained detectors: P0, P1, P2, P3, P3o, P3e
+(GFPGAN and CodeFormer w 0.5; LL_ arms on low light; P3o and P3e paste the crops already restored for P3).
+Fine-tuned detectors: P1 (+LL_P1). It is the replication set: results are reported separately from test-A.
+Compute rule fixed beforehand: if the first speed check estimates more than 24 L4-hours, 400 images are used.
+
+Saved after every image, resumable: if it stops (time limit or units), open it again and **Run all**.
+
+**How to run:** Runtime type **L4**. **Run all.** About 15-24 hours, probably two sessions. Send Claude: the
+check lines, the speed-check lines and the STATUS block of each session.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+HOURS = 22               # most this session may run (the run continues in the next session)
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data, detectors, restorers and the frozen gates; choose the test-B images (about 5-10 minutes)
+!pip install -q thop seaborn
+import hashlib, json, subprocess, time, traceback, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import colab, datasets, degrade, detectors, gate, restore, study, wider_official
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+MAN = dirs['outputs'] / 'manifests'
+
+E3 = dirs['outputs'] / 'e3_v1'
+FZ = json.loads(Path('configs/frozen/e3_gate_v1.json').read_text())
+assert FZ == json.loads((E3 / 'e3_gate_v1.json').read_text()), 'E3 gate file on Drive differs from GitHub'
+PRE = ('retinaface_r50', 'scrfd_10g', 'yolo5face_m')
+FT = ('retinaface_r50_e2', 'yolo5face_m_e2')
+GATES = {}
+for n in PRE:
+    g = FZ['gates'][n]
+    assert detectors.sha256_file(E3 / g['weights']) == g['sha256'], f'{n}: gate weights changed'
+    GATES[n] = gate.Gate(torch.load(E3 / g['weights'], map_location='cpu', weights_only=False), g['threshold'], device='cuda')
+
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+info = datasets.apply_wider_keep(recs, gt_off, 'hard')
+print(info)
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(MAN / 'wider_subset_v2.csv')
+USED = set(sub.image_id)
+assert len(USED) == 800
+SEED = datasets.stable_seed('testB_v1')
+def choose(n):
+    pool = [r for r in recs if r['image_id'] not in USED]
+    return datasets.select_wider_subset(pool, n_total=n, n_val=0, max_faces=60, seed=SEED)
+SIZE = MAN / 'wider_testB_size.json'
+N_B = json.loads(SIZE.read_text())['n'] if SIZE.exists() else 600
+tb = choose(N_B)
+f = MAN / f'wider_testB_v1_n{N_B}.csv'
+if f.exists():
+    assert pd.read_csv(f).image_id.tolist() == tb.image_id.tolist(), 'test-B manifest on Drive differs: send Claude a screenshot'
+else:
+    tb.to_csv(f, index=False)
+assert not (set(tb.image_id) & USED) and len(tb) == N_B
+print(f'test-B: {len(tb)} images ({"fixed earlier" if SIZE.exists() else "size not fixed yet"}), '
+      f'{int(tb.n_faces.sum())} faces; none of them in wider_subset_v2')
+bman = tb[['image_id', 'file']].reset_index(drop=True)
+twids = sorted(sub[sub.split == 'test'].image_id)
+
+colab.get_yolo5face()
+DPRE = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in PRE}
+DFT = {n: detectors.build_e2_detector(n, dirs['weights'], dirs['outputs'] / 'e2_v1', use_gpu=True) for n in FT}
+for d in list(DPRE.values()) + list(DFT.values()):
+    d.max_side = detectors.MAX_SIDE
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']),
+          'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+          'codeformer': restore.FaceRestorer('codeformer', dirs['weights']),
+          'zerodce': restore.ZeroDCE(dirs['weights']), 'e3_gates': GATES, 'reuse_p3_crops': True}
+ARMS = ('P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5',
+        'P3e_gfpgan', 'P3e_codeformer_0.5')                 # P3 first: P3o / P3e reuse its crops
+JOBS = [('wider_testB_e2', DFT, ('P1',)), ('wider_testB', DPRE, ARMS)]
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'DECISIONS 10.10 E (test-B)', 'e3_gates': {n: FZ['gates'][n]['sha256'] for n in PRE},
+        'manifest': f.name, 'detector_weights': {n: getattr(d, 'weights', None) for n, d in {**DPRE, **DFT}.items()},
+        'gpu': torch.cuda.get_device_name(0)}
+print('ready')
+'''),
+    code(r'''
+# Checks before any test-B image is saved, on a test-A image (s4_blur; detection logs only, nothing scored):
+# (1) P1 identical to notebook 12 (pretrained) and 18c (fine-tuned);
+# (2) P3o with reused P3 crops gives notebook 12's P3o detections (up to GPU rounding of the restored images).
+t0_ = twids[0]
+img0 = cv2.imread(str(W['images'] / FILES[t0_]))
+o = run_image(img0, 's4_blur', t0_, DPRE, MODELS, arms=('P1', 'P3_gfpgan', 'P3o_gfpgan'), gt=WGT[t0_])
+oe = run_image(img0, 's4_blur', t0_, DFT, MODELS, arms=('P1',))
+L12 = study.read_condition(OUTD, 'wider_test', 's4_blur')[t0_]
+L18 = study.read_condition(OUTD, 'wider_test_e2', 's4_blur')[t0_]
+def same(a, b, floor=0.0, atol=1e-3):
+    a, b = np.asarray(a, float).reshape(-1, 5), np.asarray(b, float).reshape(-1, 5)
+    a, b = a[a[:, 4] >= floor], b[b[:, 4] >= floor]
+    return a.shape == b.shape and np.allclose(a, b, atol=atol)
+ok1 = {n: same(L12['dets'][f'P1|{n}'], o['dets'][('P1', n)]) for n in PRE}
+ok1.update({n: same(L18['dets'][f'P1|{n}'], oe['dets'][('P1', n)]) for n in FT})
+ok2 = {n: same(L12['dets'][f'P3o_gfpgan|{n}'], o['dets'][('P3o_gfpgan', n)], floor=0.1, atol=0.01) for n in PRE}
+print('check 1: P1 identical to notebooks 12 / 18c:', ok1)
+print('check 2: P3o with reused crops equals notebook 12:', ok2, '| reused:', o.get('reused'))
+assert all(ok1.values()) and all(ok2.values()), 'a check failed: send Claude a screenshot'
+'''),
+    code(r'''
+# Speed check (nothing is saved). In the first session it also fixes the test-B size (600, or 400 if > 24 h).
+sec = {}
+iid = bman.image_id.iloc[len(bman) // 2]
+img = cv2.imread(str(W['images'] / FILES[iid]))
+for tag, dets, arms in JOBS:
+    t = {}
+    for ll, c in ((False, 's4_blur'), (True, 's2_lowlight')):
+        a = arms + (tuple('LL_' + x for x in arms) if ll else ())
+        _ = run_image(img, c, iid, dets, MODELS, arms=a, gt=WGT[iid]) if not t else None    # warm-up once
+        t0 = time.time()
+        _ = run_image(img, c, iid, dets, MODELS, arms=a, sync=torch.cuda.synchronize, gt=WGT[iid])
+        t[ll] = time.time() - t0 + 0.05
+    sec[tag] = t
+def hours_left(ids):
+    h = 0.0
+    for tag, dets, arms in JOBS:
+        for c in degrade.CONDITIONS:
+            h += (len(ids) - study.count_done(OUTD, tag, c, ids)) * sec[tag]['lowlight' in c] / 3600
+    return h
+est = hours_left(bman.image_id.tolist())
+print('speed check: ' + ', '.join(f"{t} {v[False]:.1f} s/image ({v[True]:.1f} low light)" for t, v in sec.items()) +
+      f' -> about {est:.1f} h left, about {est * 2.73:.0f} units on L4')
+if not SIZE.exists():
+    n_new = 600 if est <= 24 else 400
+    SIZE.write_text(json.dumps({'n': n_new, 'estimate_h_for_600': round(est, 2), 'rule': 'DECISIONS 10.10 E',
+                                'time': time.strftime('%Y-%m-%d %H:%M:%S')}))
+    print(f'test-B size fixed: {n_new} images (rule: 600 unless the estimate is above 24 L4-hours)')
+    if n_new != N_B:
+        raise RuntimeError('Test-B size changed to 400: please Run all again (nothing was saved). Send Claude this line.')
+'''),
+    code(r'''
+# The real run (resumable). When it ends it prints a summary, saves progress and disconnects.
+t_run = time.time()
+status, errors, tables = 'finished', 0, []
+ids = bman.image_id.tolist()
+try:
+    for tag, dets, arms in JOBS:
+        for attempt in (1, 2):
+            counts = study.run_shard(bman, W['images'], OUTD, tag, list(degrade.CONDITIONS), dets, MODELS, arms, 0, 1,
+                                     'own', False, torch.cuda.synchronize, tqdm, HOURS * 3600 - (time.time() - t_run),
+                                     gt=WGT, meta=META)
+            errors += counts.get('errors', 0)
+            missing = sum(len(ids) - study.count_done(OUTD, tag, c, ids) for c in degrade.CONDITIONS)
+            if counts.get('stopped_early') or not missing:
+                break
+            print(f'{tag} pass {attempt}: {missing} image-conditions not saved; redoing them')
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+for tag, dets, arms in JOBS:
+    t = study.progress_table(OUTD, tag, list(degrade.CONDITIONS), len(bman)).assign(job=tag)
+    if (OUTD / tag).exists():
+        t.to_csv(OUTD / tag / 'progress_shard0of1.csv', index=False)
+    tables.append(t)
+prog = pd.concat(tables)[['job', 'cond', 'done', 'of', 'percent']]
+print('=' * 70)
+print('STATUS:', status)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {errors}')
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)
