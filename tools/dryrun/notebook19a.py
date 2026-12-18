@@ -104,6 +104,11 @@ f0 = next(r['file'] for r in vrecs if r['image_id'] == i0)
 o = pipeline.run_image(cv2.imread(str(WT / 'WIDER_val/images' / f0)), 's4_blur', i0, dets12,
                        {'gfpgan': StubRestorer()}, arms=('P1', 'P3_gfpgan'))
 runlog.append(DRV / 'outputs/study_v1/wider_val/s4_blur/shard0of1.jsonl', study.record(o, i0))
+T0 = sorted(vids_all[200:])[0]                       # the check now uses a test image (notebook 12's L4 run)
+fT = next(r['file'] for r in vrecs if r['image_id'] == T0)
+o = pipeline.run_image(cv2.imread(str(WT / 'WIDER_val/images' / fT)), 's4_blur', T0, dets12,
+                       {'gfpgan': StubRestorer()}, arms=('P1', 'P3_gfpgan'))
+runlog.append(DRV / 'outputs/study_v1/wider_test/s4_blur/shard0of1.jsonl', study.record(o, T0))
 
 nb = json.load(open(REPO / 'notebooks/19a_e3_gate.ipynb'))
 cells = [''.join(c['source']) for c in nb['cells'] if c['cell_type'] == 'code'][2:]

@@ -2907,22 +2907,34 @@ META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_ou
         'gpu': torch.cuda.get_device_name(0)}
 '''),
     code(r'''
-# Check before training: on a WIDER val image, this notebook's candidates and blur values equal the ones
-# notebook 12 logged for P3 (same detector code, same degradation, same candidate rule)
+# Check before training: this notebook's candidates and blur values equal the ones notebook 12 logged for P3
+# (same detector code, same degradation, same candidate rule). Compared on a WIDER *test* image, because
+# notebook 12's test run was on an L4 like this one; its val run was on a T4, whose arithmetic differs
+# slightly (no TF32), so val candidates are only compared for information. Nothing is scored here.
 if not DONE:
-    L12 = study.read_condition(OUTD, 'wider_val', 's4_blur')
-    i0 = VIDS[0]
-    lr, _ = degrade.degrade(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0)
-    p1 = cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC)
+    def p1_of(i, cond='s4_blur'):
+        lr, _ = degrade.degrade(cv2.imread(str(W['images'] / FILES[i])), cond, i)
+        return cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC)
+    t0_ = sorted(sub[sub.split == 'test'].image_id)[0]
+    LT = study.read_condition(OUTD, 'wider_test', 's4_blur')[t0_]
+    p1 = p1_of(t0_)
     ok = {}
     for n, d in DET.items():
         cd, _ = gate.candidates(d, p1)
-        logged = np.asarray(L12[i0]['cands'][n], float).reshape(-1, 5)
+        logged = np.asarray(LT['cands'][n], float).reshape(-1, 5)
         ok[n] = (cd.shape == logged.shape and np.allclose(cd, logged, atol=1e-3)
-                 and np.allclose(candidate_blur(p1, cd), L12[i0]['cand_blur'][n], atol=1e-4))
-    print('check: candidates and blur identical to notebook 12:', ok)
+                 and np.allclose(candidate_blur(p1, cd), LT['cand_blur'][n], atol=1e-4))
+    print('check: candidates and blur identical to notebook 12 (L4 run):', ok)
+    LV = study.read_condition(OUTD, 'wider_val', 's4_blur')[VIDS[0]]
+    p1 = p1_of(VIDS[0])
+    for n, d in DET.items():
+        cd, _ = gate.candidates(d, p1)
+        lv = np.asarray(LV['cands'][n], float).reshape(-1, 5)
+        k = min(len(cd), len(lv))
+        print(f"   info, val image vs notebook 12's {LV.get('gpu', 'T4')} run, {n}: {len(cd)} vs {len(lv)} candidates; "
+              f"largest score difference among the first {k}: {np.abs(cd[:k, 4] - lv[:k, 4]).max(initial=0):.4f}")
     assert all(ok.values()), 'candidates differ from notebook 12: send Claude a screenshot'
-    del L12
+    del LT, LV
 '''),
     code(r'''
 # 1. Training data: candidates of each detector on the 12,880 degraded WIDER train images (about 30-40 min)
@@ -3117,17 +3129,20 @@ DONE = FROZEN.exists()
 print('ALREADY FINISHED EARLIER - see STATUS below' if DONE else 'ready')
 '''),
     code(r'''
-# Checks before any image is saved: on a WIDER val image (s4_blur)
-# (1) P1 detections identical to notebook 12 (pretrained) and 18c (fine-tuned);
-# (2) gate probabilities identical to the 19a val table (same candidates, same gate).
+# Checks before any image is saved:
+# (1) P1 detections identical to notebook 12 (pretrained) and 18c (fine-tuned), on a WIDER *test* image
+#     (both runs were on an L4 like this one; notebook 12's val run was on a T4, whose arithmetic differs slightly);
+# (2) gate probabilities on a WIDER val image identical to the 19a val table (same candidates, same gate).
 if not DONE:
+    t0_ = sorted(sub[sub.split == 'test'].image_id)[0]
+    ot = run_image(cv2.imread(str(W['images'] / FILES[t0_])), 's4_blur', t0_, DET, MODELS, arms=('P1',))
+    L12 = study.read_condition(OUTD, 'wider_test', 's4_blur')[t0_]
+    L18 = study.read_condition(OUTD, 'wider_test_e2', 's4_blur')[t0_]
+    same = lambda a, b: a.shape == b.shape and np.allclose(a, b, atol=1e-3)
+    ok1 = {n: same(np.asarray((L12 if n in PRE else L18)['dets'][f'P1|{n}'], float).reshape(-1, 5), ot['dets'][('P1', n)])
+           for n in DET}
     i0 = VIDS[0]
     o = run_image(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0, DET, MODELS, arms=ARMS, gt=WGT[i0])
-    L12 = study.read_condition(OUTD, 'wider_val', 's4_blur')[i0]
-    L18 = study.read_condition(OUTD, 'wider_val_e2', 's4_blur')[i0]
-    same = lambda a, b: a.shape == b.shape and np.allclose(a, b, atol=1e-3)
-    ok1 = {n: same(np.asarray((L12 if n in PRE else L18)['dets'][f'P1|{n}'], float).reshape(-1, 5), o['dets'][('P1', n)])
-           for n in DET}
     V19 = pd.read_csv(E3 / 'val_candidates.csv.gz')
     ok2 = {}
     for n in PRE:

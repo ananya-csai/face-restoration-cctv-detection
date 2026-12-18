@@ -35,6 +35,10 @@ for cond in degrade.CONDITIONS:
 o = pipeline.run_image(cv2.imread(str(WT / 'WIDER_val/images' / FILES[VIDS[0]])), 's4_blur', VIDS[0],
                        {n: SquareDet(n, b) for n, b in E2B.items()}, {}, arms=('P1',))
 runlog.append(OUTD / 'wider_val_e2/s4_blur/shard0of1.jsonl', study.record(o, VIDS[0]))
+T0 = G19['T0']
+o = pipeline.run_image(cv2.imread(str(WT / 'WIDER_val/images' / FILES[T0])), 's4_blur', T0,
+                       {n: SquareDet(n, b) for n, b in E2B.items()}, {}, arms=('P1',))
+runlog.append(OUTD / 'wider_test_e2/s4_blur/shard0of1.jsonl', study.record(o, T0))
 print('fake notebook 12 / 18c val logs written')
 
 nb = json.load(open(REPO / 'notebooks/19b_grv_val.ipynb'))

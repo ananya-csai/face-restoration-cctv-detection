@@ -615,6 +615,17 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
   comparison with the H7 logistic inputs is done in 16c).
 - Frozen: `outputs/e3_v1/e3_gate_v1.json` (thresholds, SHA-256 of each `gate_<det>.pt`, training facts),
   copied to `configs/frozen/` before any test image goes through a gate.
+- **Check fix (18 Dec, 19:15, before any training).** The first 19a start stopped at its check: candidates
+  equal to notebook 12 for YOLO5Face, not for RetinaFace and SCRFD. Cause: notebook 12's **val** run for those
+  two detectors was on a **Tesla T4** (run_info.jsonl), 19a runs on an L4; the L4 computes convolutions in
+  TF32 (PyTorch and ONNX Runtime defaults), the T4 cannot, so scores and boxes differ by rounding and a
+  candidate near the 0.05 cut can appear or not. Not a code difference: notebook 12's **test** run and 18c ran
+  on L4 and 18c / notebook 20 reproduced them exactly. The check now compares with a WIDER *test* image of
+  notebook 12 (detection logs only, nothing scored; as in 18c and notebook 20) and prints the val-image
+  difference for information. Same change in 19b's check 1. Consequence recorded: the operating thresholds
+  and H7 rules of §10.5/10.6 come from T4 val logs and are applied to L4 test logs; the gate thresholds
+  (19a) and verify models (19b, P1/P3e parts) come from L4 val outputs; the V-P3 / V-P3o verify models use the
+  T4 val P3 / P3o detections (no rerun). The size of the T4-L4 difference is reported from the info lines.
 
 **10.9 E2: E2 implementation details (18 Dec 2026, before any E2 result).**
 Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
@@ -815,3 +826,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-18 | E2 operating thresholds frozen (from 18c val logs) | Before any E2 test metric |
 | 2026-12-18 | §10.9 F1: E3 gate implementation details (notebook 19a), run before the 21 Dec meeting (design already committed in §10.9 F; train + val only) | Written before any gate is trained |
 | 2026-12-18 | §10.10 frozen: GRV (gate, restore, verify), 4 x 2 ablation, G1-G5, E2 transfer, runs 19b / 19c (incl. ChokePoint x8 = real_down8_s4, post-hoc) / 21 test-B (n 600, or 400 by a compute rule) | Before 19b and before any GRV output; the 21 Dec meeting is a progress report |
+| 2026-12-18 | 19a / 19b checks compare with notebook 12 test logs (L4); notebook 12 val logs were made on a T4 (TF32 rounding differences) | First 19a start stopped at its check; fixed before any gate was trained |
