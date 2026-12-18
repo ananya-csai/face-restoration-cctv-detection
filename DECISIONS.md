@@ -705,6 +705,80 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
   E2 operating thresholds (val only): RetinaFace-E2 0.2731, YOLO5Face-E2 0.2801, frozen in
   `configs/frozen/operating_thresholds_e2_v1.json` before any test image is scored (16c).
 
+## 10.10 Proposed method GRV, test-B and the last runs (18 Dec 2026; frozen before notebook 19b, before any GRV output exists)
+
+Frozen now instead of after the 21 Dec meeting (the meeting is a progress report; Ananya and Claude
+decide the design). Nothing below has touched a test image. Everything is fitted on WIDER train (gate)
+or WIDER val (thresholds, verify); test-A (the 600 test images) and test-B (below) are only scored.
+
+**A. GRV = Gate -> Restore -> Verify** (per pretrained detector d and restorer r in {GFPGAN, CodeFormer w 0.5}).
+1. *Gate:* the frozen E3 gate of d (§10.9 F1) gives p_gate for each P3 candidate; selected = p_gate >= its
+   frozen threshold (same threshold on LL_ candidates).
+2. *Restore (arm P3e_r):* exactly P3g with the E3 selection: the selected candidates are aligned with
+   d's landmarks, restored with r, pasted back; d detects again on the whole image.
+3. *Verify:* each final detection gets a new score from a logistic regression (per d x r) on four
+   standardised inputs: logit of its score (clipped to [0.02, 0.999]); logit of the matched bicubic score
+   (highest P1 detection score with IoU >= 0.5 to it, 0.02 if none); p_gate of the candidate with the
+   highest IoU to it if that IoU >= 0.5, else 0; log of its height in P1-image pixels. Label for fitting:
+   1 if IoU >= 0.5 with a scored (non-ignored) face, excluded if it overlaps only an ignored face by
+   >= 0.5, else 0. sklearn LogisticRegression (lbfgs, C = 1, max_iter 1000, no class weights: only the
+   ranking and calibration matter for AP), fitted on WIDER val, 14 conditions pooled, non-LL outputs,
+   all logged detections (score >= 0.02). Boxes are unchanged; only scores change. Applied unchanged to
+   LL_ arms, test-A, test-B, ChokePoint and DARK FACE.
+4. *Operating threshold* of every verified arm: the §10.5 rule (1.0 FP/image) on its own val outputs.
+
+**B. Ablation, a 4 x 2 factorial** (restoration mode x verify), each verify model fitted the same way on
+its own val outputs: none (P1) / gated (P3e) / all candidates (P3) / oracle (P3o) x without / with verify.
+Names: P1, P3e, P3, P3o; V-P1 ("gate-only": no restoration; the 3 inputs other than the bicubic score,
+which equals the score), GRV (= V-P3e), V-P3 ("no gate"), V-P3o (upper bound). P3g and E1 stay as
+before. All verified arms are computed from the logs (re-scoring only; no GPU).
+
+**C. Hypotheses** (§10.8 conventions: paired bootstrap 1,000 resamples, seed 0, 95% CIs, margin
+±0.01 AP50, help / harm / no practical difference; Holm within each family of 6 detector x restorer
+pairs x 14 conditions = 84 tests). Primary: test-A. Replication: test-B. A hypothesis is *confirmed* if
+supported on both.
+- **G1 (better than restoring everything):** ΔAP50(GRV - P3). Supported if no Holm-significant harm in
+  any of the 84 cells and help in at least half of them.
+- **G2 (safe):** ΔAP50(GRV - P1). Supported for a pair if Holm-significant harm in at most 2 of its 14
+  conditions; reported per pair; supported overall if it holds for at least 5 of the 6 pairs.
+- **G3 (uses the oracle gap):** cells where the CI of ΔAP50(P3o - P1) is above +0.01; share =
+  ΔAP50(GRV - P1) / ΔAP50(P3o - P1) with bootstrap CI. Supported if the share's point estimate is
+  >= 0.5 in most applicable cells (CIs reported); "not applicable" cells counted.
+- **G4 (restoration matters, not only re-scoring):** same applicable cells; ΔAP50(GRV - V-P1).
+  Supported if "help" in most applicable cells.
+- **G5 (fewer invented faces):** H_arm = share of background candidates (§10.5) with s_U < tau_P1 whose
+  best matching detection (IoU >= 0.5) in the arm scores >= tau_arm (tau_arm = the arm's operating
+  threshold; for P3, tau_P1 as in §10.5). Supported if the CI of H(GRV) - H(P3) is below 0 and
+  ΔFP/image (GRV - P3) at the operating thresholds is below 0 in most cells.
+- **Latency:** median ms per image of P1, P3, P3e and GRV (gate + restore + detect + verify), per GPU.
+- Real data (ChokePoint s2, x4, x8; DARK FACE with LL): the same tables, descriptive.
+
+**D. GRV on the fine-tuned detectors (transfer).** retinaface_r50_e2 and yolo5face_m_e2 use the gate of
+their pretrained version (weights and threshold unchanged); P3e as above with their own candidates; the
+verify model is refitted on their WIDER val P3e outputs (their score scale differs). Arms E2-P1, E2-P3e,
+E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E allows it.
+
+**E. Runs.**
+- *19b (L4):* WIDER val 200 x 14, non-LL, arms P1, P3e_gfpgan, P3e_codeformer_0.5 for the 3 pretrained
+  and the 2 E2 detectors, gate probabilities of every candidate logged; checks: P1 identical to notebook 12
+  (pretrained) and 18c (E2), gate probabilities identical to 19a's val table. Then (CPU, same notebook)
+  every verify model of A/B/D is fitted on val and frozen as `grv_v1.json` (+ operating thresholds of every
+  verified arm), copied to `configs/frozen/` before 19c.
+- *19c (L4):* test-A WIDER 600 x 14 (LL_ on low light), ChokePoint real_s2 and real_down4_s4, DARK FACE
+  (LL_): P3e arms for the 5 detectors with gate probabilities. **ChokePoint x8** (`real_down8_s4`, post-hoc
+  label, decided 18 Dec before any x8 result: frame shrunk 8 times, then s = 4, the largest scale of the
+  study and of our Real-ESRGAN models): every arm (P0-P3g, P4, P3e) for the 3 pretrained detectors and
+  P1 + P3e for the 2 E2 detectors.
+- *21 test-B (L4, resumable):* WIDER val images not among the 800 of `wider_subset_v2`, chosen with
+  `select_wider_subset` (same eligibility and face-size strata, records after the Hard-list rule), seed
+  `stable_seed('testB_v1')`, n = 600, no val split. 14 conditions (LL_ on low light). Arms: P0, P1, P2,
+  P3_gfpgan, P3_codeformer_0.5, P3o_x2, P3e_x2 for the 3 pretrained detectors; E2-P1 (+LL_P1) for the 2 E2
+  detectors. P3o and P3e paste the crops already restored for P3 in the same image (identical inputs; the
+  reuse rule of §10.7a, now for all restorers). Compute rule fixed now: if the notebook's speed check
+  (before any test-B image is saved) estimates more than 24 L4-hours, n = 400 (same function and seed).
+  P3g, P4 and DifFace are not run on test-B.
+- *16c:* everything above plus §10.8 / §10.9 H; test-B reported separately (never pooled with test-A).
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -740,3 +814,4 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 | 2026-12-18 | §10.9 E2: training facts of both 18b runs (YOLO5Face used about 1.4 of 4 L4-hours: the speed check over-estimated; epoch count kept as committed); 18c evaluation details (E2 loaders, arms, ChokePoint condition name, threshold step, checks) | Written before any E2 detection is computed |
 | 2026-12-18 | E2 operating thresholds frozen (from 18c val logs) | Before any E2 test metric |
 | 2026-12-18 | §10.9 F1: E3 gate implementation details (notebook 19a), run before the 21 Dec meeting (design already committed in §10.9 F; train + val only) | Written before any gate is trained |
+| 2026-12-18 | §10.10 frozen: GRV (gate, restore, verify), 4 x 2 ablation, G1-G5, E2 transfer, runs 19b / 19c (incl. ChokePoint x8 = real_down8_s4, post-hoc) / 21 test-B (n 600, or 400 by a compute rule) | Before 19b and before any GRV output; the 21 Dec meeting is a progress report |
