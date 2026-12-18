@@ -626,6 +626,12 @@ DifFace (P4 + real_s4 about 10 h, quality about 3-4 h, E2 about 10 h, E3 about 8
   and H7 rules of §10.5/10.6 come from T4 val logs and are applied to L4 test logs; the gate thresholds
   (19a) and verify models (19b, P1/P3e parts) come from L4 val outputs; the V-P3 / V-P3o verify models use the
   T4 val P3 / P3o detections (no rerun). The size of the T4-L4 difference is reported from the info lines.
+- **19a run (18 Dec, L4, about 0.9 h; commit 931bc12).** Check passed (L4 test logs identical). T4-L4 info on
+  the val image: same candidate counts (2 / 46 / 2), largest score difference 0.0000 / 0.0002 / 0.0000.
+  Training candidates (labelled face / background / left out): RetinaFace 64,037 / 34,311 / 9,005;
+  SCRFD 72,376 / 324,630 / 36,959; YOLO5Face 63,153 / 24,095 / 6,622. In-sample train AUC 0.946 / 0.970 /
+  0.948. Val (descriptive): thresholds 0.3041 / 0.2084 / 0.2125, faces selected 0.900, background selected
+  0.205 / 0.126 / 0.232, AUC 0.934 / 0.957 / 0.932. Frozen file copied to `configs/frozen/e3_gate_v1.json`.
 
 **10.9 E2: E2 implementation details (18 Dec 2026, before any E2 result).**
 Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).

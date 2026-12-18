@@ -1,0 +1,103 @@
+{
+ "version": 1,
+ "select_share": 0.9,
+ "crop": 32,
+ "expand": 1.5,
+ "thresholds_from": "WIDER val, 200 images x 14 conditions, non-LL P1 candidates",
+ "gates": {
+  "retinaface_r50": {
+   "weights": "gate_retinaface_r50.pt",
+   "sha256": "17f20ebd40ecdbd0283963b00681ae1480b6a1334b6a67f47809d60ec60b83e2",
+   "threshold": 0.30407610535621643,
+   "n_train": 98348,
+   "n_train_face": 64037,
+   "pos_weight": 0.5357996158470884,
+   "loss": [
+    0.328401635080005,
+    0.2268572994748947,
+    0.21549023100932424,
+    0.21226627373201315,
+    0.21203091369336757,
+    0.21052959042319433,
+    0.209887382260479,
+    0.20760643453238653,
+    0.2073741718025493,
+    0.20536261495558383
+   ],
+   "train_auc": 0.9456951701265893,
+   "val_auc": 0.9342559321643362,
+   "val_face_selected": 0.9000606918875177,
+   "val_bg_selected": 0.20471402670182956,
+   "val_candidates": 17396
+  },
+  "scrfd_10g": {
+   "weights": "gate_scrfd_10g.pt",
+   "sha256": "64af3ffd14108d75b8b994cdb4eeae29f7048e5a93e96e6bd29b76df3a3fb583",
+   "threshold": 0.2083999663591385,
+   "n_train": 397006,
+   "n_train_face": 72376,
+   "pos_weight": 4.485326627611363,
+   "loss": [
+    0.47107950282105393,
+    0.38750753746556005,
+    0.3796457388268336,
+    0.37342281970399255,
+    0.36999772579264717,
+    0.3668989395588479,
+    0.3646830219860659,
+    0.36121640132438526,
+    0.3593647284964115,
+    0.3575954625202829
+   ],
+   "train_auc": 0.9696083193552053,
+   "val_auc": 0.9574004277287709,
+   "val_face_selected": 0.9000269711408793,
+   "val_bg_selected": 0.12624293785310733,
+   "val_candidates": 89874
+  },
+  "yolo5face_m": {
+   "weights": "gate_yolo5face_m.pt",
+   "sha256": "5c6e8bd2793fe2a826e5d942a51f90c9716617cf3e9487191a7f07a544d69bf1",
+   "threshold": 0.21249842643737793,
+   "n_train": 87248,
+   "n_train_face": 63153,
+   "pos_weight": 0.3815337355311703,
+   "loss": [
+    0.2661745571749114,
+    0.1827858158826347,
+    0.17064398198133868,
+    0.16840810658689948,
+    0.1667823364417443,
+    0.16525156032475075,
+    0.16407303761041167,
+    0.16284270312410964,
+    0.16167610042328662,
+    0.1601895861055749
+   ],
+   "train_auc": 0.9482148773979662,
+   "val_auc": 0.9316535726023569,
+   "val_face_selected": 0.9000782385157036,
+   "val_bg_selected": 0.23181093998937866,
+   "val_candidates": 13735
+  }
+ },
+ "meta": {
+  "commit": "931bc12c4154cd46f629cc607ac02eb577b846ab",
+  "detector_weights": {
+   "retinaface_r50": {
+    "path": "/content/drive/MyDrive/cvbl_face_restoration/weights/facexlib/detection_Resnet50_Final.pth",
+    "sha256": "6d1de9c2944f2ccddca5f5e010ea5ae64a39845a86311af6fdf30841b0a5a16d"
+   },
+   "scrfd_10g": {
+    "path": "/content/drive/MyDrive/cvbl_face_restoration/weights/buffalo_l/det_10g.onnx",
+    "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+   },
+   "yolo5face_m": {
+    "path": "/content/drive/MyDrive/cvbl_face_restoration/weights/yolo5face/yolov5m-face.pt",
+    "sha256": "ca90ccc1b76c06d330a501bdb2cba63d3740fd3ef39baea89c7acc602557a4a2",
+    "code": "https://github.com/clibdev/yolov5-face.git@d3246815d8747d26a91bf980afef2485bc29f839"
+   }
+  },
+  "gpu": "NVIDIA L4"
+ }
+}
