@@ -19,7 +19,7 @@ BOOT = code(r'''
 # Setup: mount Drive, get the latest code. Run this first in every session.
 import base64, os, subprocess, sys
 from google.colab import drive
-drive.mount('/content/drive')
+drive.mount('/content/drive', force_remount=True)
 
 REPO = 'ananya-csai/face-restoration-cctv-detection'
 REPO_DIR = '/content/face-restoration-cctv-detection'
