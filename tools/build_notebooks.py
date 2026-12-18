@@ -3263,15 +3263,15 @@ this notebook computes no metric.
 Order: ChokePoint x8, ChokePoint, DARK FACE, WIDER test (the longest). Saved after every image, resumable:
 if it stops at the time limit, open it again and **Run all**; it continues where it stopped.
 
-**How to run:** Runtime type **L4**. **Run all.** About 8-10 hours. Send Claude: the check lines, the
+**How to run:** Runtime type **L4**. **Run all.** About 12-15 hours. Send Claude: the check lines, the
 speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
     code(r'''
 # Settings
 JOBS_ON = ('chokepoint_test_x8', 'chokepoint_test_x8_e2', 'chokepoint_test_grv', 'darkface_test_grv', 'wider_test_grv')
-HOURS = 13               # most this session may run
-MAX_HOURS = 12           # stop after the speed check if the estimate is longer
+HOURS = 20               # most this session may run (resumable: Run all again to continue)
+MAX_HOURS = 20           # stop after the speed check if the estimate is longer
 ALLOW_LONG = False       # set True only when Claude says so
 AUTO_DISCONNECT = True
 '''),
