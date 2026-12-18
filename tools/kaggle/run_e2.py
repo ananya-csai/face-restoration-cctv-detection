@@ -245,8 +245,14 @@ while any(p.poll() is None for p, _ in procs.values()):
         log(f"   elapsed {(time.time() - T0) / 3600:.2f} h")
         for name in procs:
             pr = OUT / name / "progress.json"
-            extra = f" | {pr.read_text().strip()}" if pr.exists() else ""
-            log(f"   {name}: {last_line(name)}{extra}")
+            rt = OUT / name / "train" / "results.txt"          # YOLO5Face: one line per finished epoch
+            if pr.exists():
+                log(f"   {name}: {last_line(name)} | {pr.read_text().strip()}")
+            elif rt.exists() and rt.read_text().strip():
+                ep = rt.read_text().strip().splitlines()
+                log(f"   {name}: epochs finished {len(ep)} (last: {' '.join(ep[-1].split()[:7])})")
+            else:
+                log(f"   {name}: {last_line(name)}")
 
 # ---------------------------------------------------------------- 5. summary
 log("5/5 summary")

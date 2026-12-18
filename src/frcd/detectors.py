@@ -50,7 +50,10 @@ class RetinaFaceR50:
     name = "retinaface_r50"
     max_side = MAX_SIDE
 
-    def __init__(self, weights_dir: str | Path | None = None, device: str | None = None):
+    def __init__(self, weights_dir: str | Path | None = None, device: str | None = None,
+                 finetuned: str | Path | None = None):
+        """finetuned: a state_dict saved by the E2 trainer (DECISIONS 10.9 E2), loaded with
+        strict keys over the released weights; the detector is then named `retinaface_r50_e2`."""
         import torch
         from facexlib.detection import init_detection_model
 
@@ -63,6 +66,13 @@ class RetinaFaceR50:
         wdir = Path(root) if root else Path(__import__("facexlib").__file__).parent / "weights"
         cands = sorted(wdir.glob("detection_Resnet50*.pth"))
         self.weights = {"path": str(cands[0]), "sha256": sha256_file(cands[0])} if cands else {}
+        if finetuned is not None:
+            sd = torch.load(str(finetuned), map_location="cpu", weights_only=True)
+            sd = {k[7:] if k.startswith("module.") else k: v for k, v in sd.items()}
+            self.model.load_state_dict(sd, strict=True)
+            self.model.eval()
+            self.name = self.name + "_e2"
+            self.weights = {"path": str(finetuned), "sha256": sha256_file(finetuned), "start": self.weights}
 
     def detect(self, img: np.ndarray, score_thr: float = 0.02):
         import torch
@@ -153,15 +163,20 @@ class YOLO5Face:
     max_side = MAX_SIDE
 
     def __init__(self, repo_dir: str | Path, weights_path: str | Path, device: str | None = None,
-                 input_size: int | None = None):
+                 input_size: int | None = None, finetuned_sha256: str | None = None):
         """input_size=None: the image at its own resolution (our protocol, like the
         other detectors); input_size=640: long side resized to 640 (the published
-        setting, used only for the reproduction check)."""
+        setting, used only for the reproduction check).
+        finetuned_sha256: weights_path is our E2 checkpoint (DECISIONS 10.9 E2) with this
+        SHA-256 (from its summary.json); the detector is then named `yolo5face_m_e2`."""
         import sys
         import torch
 
-        if sha256_file(weights_path) != YOLO5FACE_WEIGHTS["sha256"]:
-            raise ValueError("yolov5m-face.pt SHA-256 mismatch: delete the file and download again")
+        sha = finetuned_sha256 or YOLO5FACE_WEIGHTS["sha256"]
+        if sha256_file(weights_path) != sha:
+            raise ValueError(f"{Path(weights_path).name} SHA-256 mismatch: expected {sha[:12]}...")
+        if finetuned_sha256:
+            self.name = self.name + "_e2"
         repo_dir = str(repo_dir)
         if repo_dir not in sys.path:
             sys.path.insert(0, repo_dir)
@@ -181,13 +196,20 @@ class YOLO5Face:
                     (_ma.scalar, "numpy.core.multiarray.scalar"), _ma._reconstruct, _ma.scalar]
         allowed += numpy_dtype_classes()
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        with torch.serialization.safe_globals(allowed):
-            ck = torch.load(str(weights_path), map_location="cpu", weights_only=True)
+        try:
+            with torch.serialization.safe_globals(allowed):
+                ck = torch.load(str(weights_path), map_location="cpu", weights_only=True)
+        except Exception:
+            if not finetuned_sha256:
+                raise
+            # our own E2 checkpoint (SHA-256 checked above against its run summary) may hold
+            # objects outside the allow-list, depending on the training environment
+            ck = torch.load(str(weights_path), map_location="cpu", weights_only=False)
         self.model = ck["model"].float().fuse().eval().to(self.device)
         self.nms = non_max_suppression_face
         self.input_size = input_size
         self.max_side = MAX_SIDE
-        self.weights = {"path": str(weights_path), "sha256": YOLO5FACE_WEIGHTS["sha256"],
+        self.weights = {"path": str(weights_path), "sha256": sha,
                         "code": f"{YOLO5FACE_REPO}@{YOLO5FACE_COMMIT}"}
 
     def detect(self, img: np.ndarray, score_thr: float = 0.02):
@@ -234,6 +256,33 @@ def build_detector(name: str, weights_dir: str | Path, use_gpu: bool = True,
         return YOLO5Face(yolo5face_repo, weights_dir / "yolo5face" / YOLO5FACE_WEIGHTS["file"],
                          device="cuda" if use_gpu else "cpu", input_size=input_size)
     raise ValueError(f"unknown detector {name}")
+
+
+def build_e2_detector(name: str, weights_dir: str | Path, e2_dir: str | Path, use_gpu: bool = True,
+                      yolo5face_repo: str | Path = "/content/yolov5-face"):
+    """E2 fine-tuned detector (DECISIONS 10.9 E2) from the notebook 18b output folder
+    `e2_dir` (= outputs/e2_v1). The weights file must have the SHA-256 written in the
+    run's summary.json, and the run must have finished all its planned epochs."""
+    import json
+    e2_dir, weights_dir = Path(e2_dir), Path(weights_dir)
+    part = {"retinaface_r50_e2": "retinaface", "yolo5face_m_e2": "yolo5face"}[name]
+    run = e2_dir / f"run_{part}" / part
+    info = json.loads((run / "summary.json").read_text())
+    planned = info.get("epochs")
+    done = info.get("epochs_done", planned)
+    if done != planned:
+        raise ValueError(f"{name}: {done} of {planned} epochs finished")
+    w = run / info["weights"]
+    if part == "retinaface":
+        if sha256_file(w) != info["sha256"]:
+            raise ValueError(f"{w.name} SHA-256 differs from summary.json")
+        d = RetinaFaceR50(weights_dir=weights_dir / "facexlib", device="cuda" if use_gpu else "cpu",
+                          finetuned=w)
+    else:
+        d = YOLO5Face(yolo5face_repo, w, device="cuda" if use_gpu else "cpu",
+                      finetuned_sha256=info["sha256"])
+    d.weights["epochs"] = done
+    return d
 
 
 def timed_detect(det, img, score_thr: float = 0.02):

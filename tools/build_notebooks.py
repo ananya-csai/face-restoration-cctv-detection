@@ -2591,6 +2591,239 @@ if AUTO_DISCONNECT:
 ]
 
 # --------------------------------------------------------------------------- 20
+NB["18c_e2_eval.ipynb"] = [
+    md("""
+# 18c — Testing the fine-tuned detectors (E2, DECISIONS 10.9 E)
+
+The two detectors fine-tuned in 18b (RetinaFace and YOLO5Face on degraded WIDER *train* images) are run
+on the **P1 input** (bicubic x s; Zero-DCE first on low-light conditions, arm LL_P1), exactly as the
+pretrained detectors were in notebooks 12, 13 and 20. Nothing else changes: same images, same degradations,
+same pipeline code. In the logs the arm is `P1|retinaface_r50_e2` and `P1|yolo5face_m_e2`.
+
+Jobs, in this order: WIDER **val** (200 x 14 conditions; it fixes each fine-tuned detector's operating
+threshold by the 10.5 rule: 1 false positive per image), ChokePoint test (`real_s2` and `real_down4_s4`),
+DARK FACE test, then WIDER test (600 x 14). Saved after every image, resumable, stops at `HOURS`, prints
+STATUS and disconnects. No metric on a test image is computed here (that is notebook 16c).
+
+**How to run:** Runtime type **L4**. **Run all.** Send Claude: the check lines, the speed-check line and
+the final STATUS block.
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+JOBS_ON = ('wider_val_e2', 'chokepoint_test_e2', 'darkface_test_e2', 'wider_test_e2')   # in this order
+HOURS = 6                # most this session may run
+MAX_HOURS = 4            # stop after the speed check if the estimate is longer
+ALLOW_LONG = False       # set True only when Claude says so
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data and detectors (about 3-5 minutes)
+!pip install -q thop seaborn
+import json, subprocess, time, traceback, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import analysis as A, colab, datasets, degrade, detectors, restore, study, wider_official, chokepoint as cp
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> L4'
+print(torch.cuda.get_device_name(0))
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+E2DIR = dirs['outputs'] / 'e2_v1'
+ARMS = ('P1',)            # LL_P1 is added on low-light conditions
+
+# ChokePoint (our boxes) and DARK FACE: test split only
+A_ = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A_ / 'package_v1.zip') as z:
+        z.extractall(PKG)
+FIN = Path('/content/final_v1_labels')
+if not FIN.exists():
+    with zipfile.ZipFile(A_ / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(FIN)
+gtc = pd.read_csv(A_ / 'final_v1' / 'gt_final_v1.csv')
+crec = cp.load_reviewed(FIN, gtc)
+assert len(crec) == 623, len(crec)
+CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in crec}
+g = gtc[gtc.split == 'test']
+cman = pd.DataFrame({'image_id': g.image.str[:-4].tolist(), 'file': g.image.tolist()})
+assert len(cman) == 503
+DF = colab.darkface_local()
+drecs = datasets.load_darkface(DF['images'], DF['labels'])
+DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in drecs}
+dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+dman = dsub[dsub.split == 'test'][['image_id', 'file']].reset_index(drop=True)
+assert len(dman) == 452
+
+# WIDER val and test (both are WIDER val images; the 200/600 split of wider_subset_v2)
+W = colab.wider_local()
+recs = datasets.load_wider_annotations(W['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+vids, wids = sorted(sub[sub.split == 'val'].image_id), sub[sub.split == 'test'].image_id.tolist()
+assert len(vids) == 200 and len(wids) == 600
+vman = pd.DataFrame({'image_id': vids, 'file': [FILES[i] for i in vids]})
+wman = pd.DataFrame({'image_id': wids, 'file': [FILES[i] for i in wids]})
+
+# (tag, manifest, image folder, ground truth, conditions, detector max side)
+ALL_JOBS = {
+    'wider_val_e2': ('wider_val_e2', vman, W['images'], WGT, list(degrade.CONDITIONS), detectors.MAX_SIDE),
+    'chokepoint_test_e2': ('chokepoint_test_e2', cman, PKG / 'images', CGT, ['real_s2', 'real_down4_s4'], detectors.MAX_SIDE_REAL),
+    'darkface_test_e2': ('darkface_test_e2', dman, DF['images'], DGT, ['real_lowlight_s2'], detectors.MAX_SIDE_REAL),
+    'wider_test_e2': ('wider_test_e2', wman, W['images'], WGT, list(degrade.CONDITIONS), detectors.MAX_SIDE),
+}
+JOBS = [ALL_JOBS[k] for k in JOBS_ON]
+for tag, man, root, gt, conds, ms in JOBS:
+    miss = [f for f in man.file if not (Path(root) / f).exists()]
+    assert not miss, f'{tag}: {len(miss)} images missing, e.g. {miss[:3]}'
+    assert all(i in gt for i in man.image_id), f'{tag}: ground truth missing'
+    print(f'{tag}: {len(man)} images x {len(conds)} conditions')
+
+colab.get_yolo5face()
+DET = {n: detectors.build_e2_detector(n, dirs['weights'], E2DIR, use_gpu=True)
+       for n in ('retinaface_r50_e2', 'yolo5face_m_e2')}
+for n, d in DET.items():
+    assert d.name == n, (d.name, n)
+    print(f"{n}: {d.weights['epochs']} epochs, weights sha256 {d.weights['sha256'][:12]}...")
+MODELS = {'zerodce': restore.ZeroDCE(dirs['weights'])}
+META = {'commit': subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip(),
+        'protocol': 'v1.1 + DECISIONS 10.9 E (E2 arm = fine-tuned detector on the P1 input)',
+        'detector_weights': {n: d.weights for n, d in DET.items()}, 'gpu': torch.cuda.get_device_name(0)}
+print('ready:', len(JOBS), 'jobs')
+'''),
+    code(r'''
+# Checks before any image is saved:
+# (1) the pretrained detectors, run here with this notebook's code, give exactly notebook 12's P1 detections
+#     (so the only change in the E2 arm is the detector weights);
+# (2) the fine-tuned detectors give different detections from the pretrained ones (new weights are in use)
+#     and still find the faces of a clear image (a sanity check, not a result).
+L12 = study.read_condition(OUTD, 'wider_test', 's4_blur')
+i0 = wman.image_id.iloc[0]
+img0 = cv2.imread(str(W['images'] / FILES[i0]))
+PRE = {n: detectors.build_detector(n, dirs['weights'], use_gpu=True) for n in ('retinaface_r50', 'yolo5face_m')}
+o_pre = run_image(img0, 's4_blur', i0, PRE, MODELS, arms=ARMS, gt=WGT[i0])
+ok1 = all(np.allclose(np.asarray(L12[i0]['dets'][f'P1|{n}'], float).reshape(-1, 5), o_pre['dets'][('P1', n)], atol=1e-3)
+          for n in PRE)
+print('check 1: pretrained P1 detections identical to notebook 12:', ok1)
+assert ok1, 'pretrained detections differ from notebook 12: send Claude a screenshot'
+o_e2 = run_image(img0, 's4_blur', i0, DET, MODELS, arms=ARMS, gt=WGT[i0])
+pairs = (('retinaface_r50', 'retinaface_r50_e2'), ('yolo5face_m', 'yolo5face_m_e2'))
+differ = {e: not (o_pre['dets'][('P1', p)].shape == o_e2['dets'][('P1', e)].shape and
+                  np.allclose(o_pre['dets'][('P1', p)], o_e2['dets'][('P1', e)], atol=1e-4)) for p, e in pairs}
+def big_face(i):                       # tallest scored face of a WIDER val image
+    b, ign = WGT[i]
+    return max([b[k, 3] - b[k, 1] for k in range(len(b)) if not ign[k]], default=0)
+i1 = max(vids, key=big_face)
+o1 = run_image(cv2.imread(str(W['images'] / FILES[i1])), 's2_none', i1, DET, MODELS, arms=ARMS, gt=WGT[i1])
+top = {n: float(o1['dets'][('P1', n)][:, 4].max(initial=0)) for n in DET}
+print('check 2: E2 detections differ from pretrained:', differ, '| best score on a clear val face:',
+      {n: round(v, 3) for n, v in top.items()})
+assert all(differ.values()), 'E2 detections equal the pretrained ones: send Claude a screenshot'
+assert all(v >= 0.5 for v in top.values()), 'an E2 detector misses a clear face: send Claude a screenshot'
+del PRE
+torch.cuda.empty_cache()
+'''),
+    code(r'''
+# Speed check (nothing is saved): one image per job, then an estimate for everything left
+sec, left_h = {}, 0.0
+for tag, man, root, gt, conds, ms in JOBS:
+    for d in DET.values():
+        d.max_side = ms
+    iid = man.image_id.iloc[len(man) // 2]
+    img = cv2.imread(str(Path(root) / man.file[man.image_id == iid].iloc[0]))
+    kinds = {}                                              # one timed run per kind: normal / low light
+    for c in conds:
+        kinds.setdefault('lowlight' in c, c)
+    t_kind = {}
+    for ll, c in kinds.items():
+        _ = run_image(img, c, iid, DET, MODELS, arms=ARMS, gt=gt[iid])          # warm-up, not timed
+        t0 = time.time()
+        _ = run_image(img, c, iid, DET, MODELS, arms=ARMS + (('LL_P1',) if ll else ()),
+                      sync=torch.cuda.synchronize, gt=gt[iid])
+        t_kind[ll] = time.time() - t0 + 0.05                # + reading the image and writing the log
+    ids_ = man.image_id.tolist()
+    left = sum((len(man) - study.count_done(OUTD, tag, cc, ids_)) * t_kind['lowlight' in cc] for cc in conds)
+    sec[tag] = np.mean(list(t_kind.values()))
+    left_h += left / 3600
+print('speed check: ' + ', '.join(f'{t} {s:.2f} s/image' for t, s in sec.items()) +
+      f' -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
+if left_h > MAX_HOURS and not ALLOW_LONG:
+    raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
+                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+'''),
+    code(r'''
+# The real run: every job in order. Then the E2 operating thresholds from the val logs (10.5 rule),
+# a summary, and the automatic disconnect.
+t_run = time.time()
+status, errors, tables = 'finished', 0, []
+try:
+    for tag, man, root, gt, conds, ms in JOBS:
+        for d in DET.values():
+            d.max_side = ms
+        ids = man.image_id.tolist()
+        for attempt in (1, 2):   # pass 2 only redoes images whose saved line was lost (rare)
+            counts = study.run_shard(man, root, OUTD, tag, conds, DET, MODELS, ARMS, 0, 1, 'own', False,
+                                     torch.cuda.synchronize, tqdm, HOURS * 3600 - (time.time() - t_run),
+                                     gt=gt, meta=META)
+            errors += counts.get('errors', 0)
+            missing = sum(len(ids) - study.count_done(OUTD, tag, c, ids) for c in conds)
+            if counts.get('stopped_early') or not missing:
+                break
+            print(f'{tag} pass {attempt}: {missing} image-conditions not saved; redoing them')
+        if counts.get('stopped_early'):
+            status = 'STOPPED at the time limit: run all again to continue'
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+
+taus = None
+try:   # operating thresholds of the fine-tuned detectors: WIDER val P1 only, 14 conditions pooled
+    pool, complete = {}, True
+    for cond in degrade.CONDITIONS:
+        rv = study.read_condition(OUTD, 'wider_val_e2', cond)
+        if set(rv) != set(vids):
+            complete = False
+            break
+        for n in DET:
+            pool.setdefault(n, []).extend(A.image_records(rv, WGT, vids, f'P1|{n}'))
+    if complete:
+        taus = A.operating_thresholds(pool)
+        OUTA = dirs['outputs'] / 'analysis_v1' / 'val'
+        OUTA.mkdir(parents=True, exist_ok=True)
+        A.save_json({'fppi_budget': A.FPPI_BUDGET, 'taus': taus, 'from': 'WIDER val P1, 14 conditions, E2 detectors',
+                     'weights': {n: d.weights['sha256'] for n, d in DET.items()}},
+                    OUTA / 'operating_thresholds_e2_v1.json')
+except Exception:
+    status += ' | threshold step failed: send Claude a screenshot'
+    traceback.print_exc()
+
+for tag, man, root, gt, conds, ms in JOBS:
+    t = study.progress_table(OUTD, tag, conds, len(man)).assign(job=tag)
+    if (OUTD / tag).exists():
+        t.to_csv(OUTD / tag / 'progress_shard0of1.csv', index=False)
+    tables.append(t)
+prog = pd.concat(tables)[['job', 'cond', 'done', 'of', 'percent']]
+print('=' * 70)
+print('STATUS:', status)
+print(f'this session: {(time.time() - t_run) / 3600:.1f} h; images skipped because of an error: {errors}')
+print('E2 operating thresholds (1 FP/image on WIDER val):',
+      {k: round(v, 4) for k, v in taus.items()} if taus else 'not yet (val logs incomplete)')
+display(prog)
+print('done:', int(prog.done.sum()), 'of', int(prog.of.sum()), 'image-conditions')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)

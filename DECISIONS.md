@@ -644,6 +644,37 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
   released models (RetinaFace loss 0.05 loc / 0.23 conf with our label vs 4.1 / 12.8 with a
   shifted label; YOLO5Face 0.0085 vs 0.034); unit tests `tests/test_e2train.py`.
 - Evaluation (18c, Colab) unchanged from §10.9 E.
+- **Training runs (18 Dec, facts only; no evaluation yet).** RetinaFace: 12 of 12 planned epochs,
+  3.8 L4-hours, batch 8, 0.699 s per iteration, peak memory 19.5 GB; weights
+  `run_retinaface/retinaface/retinaface_e2_last.pth`, SHA-256 b503db7a.... YOLO5Face: 9 of 9 planned
+  epochs, 1.43 L4-hours of training (1.6 h session), batch 16; weights `run_yolo5face/yolo5face/train/weights/last.pt`
+  (43 MB: train.py removes the optimizer state and stores half precision at the end), SHA-256 25be281b....
+  The YOLO5Face speed check (115 s for one epoch of 1,000 images, start-up included) predicted
+  24.7 min per epoch; the real epochs took about 9.5 min, so YOLO5Face used about 1.4 of its 4 hours.
+  As committed, the epoch count from the speed check stands (no rerun, no extra epochs); reported as is.
+  Both runs used the same 12,876 training images with 156,991 faces.
+
+**10.9 E2 evaluation details (18 Dec 2026, notebook 18c, before any E2 detection is computed).**
+- Detectors `retinaface_r50_e2` and `yolo5face_m_e2` are the 18b weights loaded into our own detector
+  classes (`detectors.build_e2_detector`): RetinaFace state_dict with strict keys over the facexlib
+  network; YOLO5Face checkpoint via the pinned repo code. Loading is refused unless the run summary shows
+  all planned epochs finished and the file has the SHA-256 in that summary. Same input rules as the
+  pretrained detectors (no internal upscaling, long side capped at 1024 px for WIDER, 2048 px for real data,
+  score >= 0.02 logged, same NMS).
+- Arms: `P1|<det>_e2` and, on low-light conditions, `LL_P1|<det>_e2` (Zero-DCE first). Logged by the same
+  pipeline code as notebooks 12/13/20, under tags `wider_val_e2`, `wider_test_e2`, `chokepoint_test_e2`,
+  `darkface_test_e2`.
+- ChokePoint conditions: `real_s2` and `real_down4_s4`. §10.9 E wrote "real_s4"; the x4 ChokePoint
+  condition was later named `real_down4_s4` (§10.9 B), so this is the same condition. ChokePoint x8 has
+  no E2 arm (not committed).
+- Operating thresholds of the E2 detectors: §10.5 rule (1.0 false positive per image) on the pooled
+  WIDER **val** P1 records of the 14 conditions, computed in 18c only once all val logs are complete;
+  saved to `analysis_v1/val/operating_thresholds_e2_v1.json` and frozen in `configs/frozen/` before
+  notebook 16c scores any test image. 18c computes no test metric.
+- Checks before any image is saved: the pretrained RetinaFace and YOLO5Face, run with 18c's code, give
+  exactly notebook 12's P1 detections on a WIDER test image (so only the weights differ); the E2 detections
+  differ from the pretrained ones; each E2 detector scores >= 0.5 on the largest face of a clean WIDER val
+  image (s2_none), a sanity check of loading only.
 
 ## 11. Change log
 
@@ -677,3 +708,4 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 | 2026-12-09 | v0.4: ChokePoint sequences, frame sampling, face-free negatives, box rule, `ignore` class, walk-level bootstrap | Data inspection showed one labelled person per frame and near-duplicate frames |
 | 2026-12-08 | v0.3 approved and applied: WIDER faces outside the official Hard list ignored, subset re-selected as `wider_subset_v2.csv` (v1 never used for any result); H2 rule restricted | Approved by Ananya before any experiment |
 | 2026-12-18 | §10.9 E2: E2 exact training settings, the YOLO5Face run fixes; Colab L4, 4 L4-h per detector, on the 18a shards. A first Kaggle attempt failed at the start (our worker-seed bug) and is not used | Written before any E2 result |
+| 2026-12-18 | §10.9 E2: training facts of both 18b runs (YOLO5Face used about 1.4 of 4 L4-hours: the speed check over-estimated; epoch count kept as committed); 18c evaluation details (E2 loaders, arms, ChokePoint condition name, threshold step, checks) | Written before any E2 detection is computed |
