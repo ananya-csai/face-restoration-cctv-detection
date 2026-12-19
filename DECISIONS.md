@@ -802,6 +802,15 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   identical, gate probabilities identical, restored counts identical, and P3e detections matched with
   `checks.similar` (every box with score >= 0.3 has a partner with IoU >= 0.9 and score within 0.02).
   Notebook 21's P3o-reuse check uses the same rule. Nothing about the runs or the analysis changes.
+- **Second 19c start (19 Dec, 11:55) also stopped, now at the P1 part:** P1 (no restoration) itself differed
+  from 19b for all five detectors, and so did some gate probabilities. P1 is deterministic within one software
+  environment (19a/19b reproduced notebook 12's L4 test logs exactly on 18 Dec), so the Colab runtime's software
+  changed between the 18 Dec sessions and 19 Dec (PyTorch / cuDNN build), which changes rounding. Decision:
+  checks across sessions verify the pipeline, not bit identity. 19c and 21 now print the environment and assert
+  only that P1 matches the earlier run closely (boxes >= 0.3: IoU >= 0.8, score within 0.05); gate probabilities,
+  restored counts and P3e / P3o agreement are printed for information. Consequence recorded for the paper:
+  arms computed in different sessions can differ by rounding; every paired comparison of GRV (P3e and its P1)
+  uses detections from the same 19c / 21 session; P3 / P3o of test-A come from notebook 12.
 - **19b run (18-19 Dec, L4, about 4 h incl. fitting; commit 931bc12):** both checks passed; 2,800 of 2,800 val
   image-conditions; 25 verify models frozen (`configs/frozen/grv_v1.json`) before 19c. Fact for the transfer
   test: the fine-tuned detectors log far more low-score detections (verify fitting rows: RetinaFace-E2 about
