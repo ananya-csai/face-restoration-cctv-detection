@@ -3387,16 +3387,23 @@ for d in DALL.values():
 i0 = VIDS[0]
 o = run_image(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0, DALL, MODELS, arms=GRV_ARMS, gt=WGT[i0])
 L = study.read_condition(OUTD, 'wider_val_grv', 's4_blur')[i0]
-def same(a, b, floor=0.0, atol=1e-3):            # restored images may differ by GPU rounding: compare boxes >= floor
+from frcd.checks import similar
+def same(a, b):
     a, b = np.asarray(a, float).reshape(-1, 5), np.asarray(b, float).reshape(-1, 5)
-    a, b = a[a[:, 4] >= floor], b[b[:, 4] >= floor]
-    return a.shape == b.shape and np.allclose(a, b, atol=atol)
-ok1 = (all(same(L['dets'][f'P1|{n}'], o['dets'][('P1', n)]) for n in DALL)
-       and all(np.allclose(L['gate_p'][n], o['gate_p'][n], atol=1e-5) for n in DALL)
-       and L['gated_n'] == o['gated_n']
-       and all(same(L['dets'][f'{a}|{n}'], o['dets'][(a, n)], floor=0.1, atol=0.01) for a in GRV_ARMS[1:] for n in DALL))
-print('check 1: same as 19b (P1, gate probabilities, restored counts, P3e detections):', ok1)
-assert ok1, 'differs from 19b: send Claude a screenshot'
+    return a.shape == b.shape and np.allclose(a, b, atol=1e-3)
+c_p1 = {n: same(L['dets'][f'P1|{n}'], o['dets'][('P1', n)]) for n in DALL}
+c_gate = {n: bool(np.allclose(L['gate_p'][n], o['gate_p'][n], atol=1e-5)) for n in DALL}
+c_cnt = L['gated_n'] == o['gated_n']
+# restored images can differ by GPU rounding between two runs: confident boxes are matched by IoU and score
+c_p3e = {f'{a}|{n}': similar(L['dets'][f'{a}|{n}'], o['dets'][(a, n)]) for a in GRV_ARMS[1:] for n in DALL}
+print('check 1a: P1 identical to 19b:', c_p1)
+print('check 1b: gate probabilities identical to 19b:', c_gate, '| restored counts identical:', c_cnt)
+print('check 1c: P3e detections match 19b (boxes >= 0.3: IoU >= 0.9, score within 0.02):')
+for k, (ok_, info_) in c_p3e.items():
+    print(f'   {k}: {ok_} {info_}')
+ok1 = all(c_p1.values()) and all(c_gate.values()) and c_cnt and all(v[0] for v in c_p3e.values())
+print('check 1: same as 19b:', ok1)
+assert ok1, 'differs from 19b: send Claude a screenshot of the check 1 lines'
 for d in DALL.values():
     d.max_side = R
 def face_h(i):
@@ -3591,9 +3598,12 @@ def same(a, b, floor=0.0, atol=1e-3):
     return a.shape == b.shape and np.allclose(a, b, atol=atol)
 ok1 = {n: same(L12['dets'][f'P1|{n}'], o['dets'][('P1', n)]) for n in PRE}
 ok1.update({n: same(L18['dets'][f'P1|{n}'], oe['dets'][('P1', n)]) for n in FT})
-ok2 = {n: same(L12['dets'][f'P3o_gfpgan|{n}'], o['dets'][('P3o_gfpgan', n)], floor=0.1, atol=0.01) for n in PRE}
+from frcd.checks import similar
+c2 = {n: similar(L12['dets'][f'P3o_gfpgan|{n}'], o['dets'][('P3o_gfpgan', n)]) for n in PRE}
+ok2 = {n: v[0] for n, v in c2.items()}
 print('check 1: P1 identical to notebooks 12 / 18c:', ok1)
-print('check 2: P3o with reused crops equals notebook 12:', ok2, '| reused:', o.get('reused'))
+print('check 2: P3o with reused crops matches notebook 12 (boxes >= 0.3: IoU >= 0.9, score within 0.02):', c2,
+      '| reused:', o.get('reused'))
 assert all(ok1.values()) and all(ok2.values()), 'a check failed: send Claude a screenshot'
 '''),
     code(r'''

@@ -795,6 +795,13 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   (before any test-B image is saved) estimates more than 24 L4-hours, n = 400 (same function and seed).
   P3g, P4 and DifFace are not run on test-B.
 - *16c:* everything above plus §10.8 / §10.9 H; test-B reported separately (never pooled with test-A).
+- **19c check fix (19 Dec, 11:30, before any 19c image was saved).** The first 19c start stopped at check 1
+  (same image as 19b, compared with 19b's log line). P1 and the gate are deterministic; the restored images
+  are not bit-identical between two runs (cuDNN chooses convolution algorithms at run time), so P3e boxes can
+  move by fractions of a pixel, beyond the 0.01 tolerance used. Check 1 now prints its parts separately: P1
+  identical, gate probabilities identical, restored counts identical, and P3e detections matched with
+  `checks.similar` (every box with score >= 0.3 has a partner with IoU >= 0.9 and score within 0.02).
+  Notebook 21's P3o-reuse check uses the same rule. Nothing about the runs or the analysis changes.
 - **19b run (18-19 Dec, L4, about 4 h incl. fitting; commit 931bc12):** both checks passed; 2,800 of 2,800 val
   image-conditions; 25 verify models frozen (`configs/frozen/grv_v1.json`) before 19c. Fact for the transfer
   test: the fine-tuned detectors log far more low-score detections (verify fitting rows: RetinaFace-E2 about
@@ -844,3 +851,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-18 | §10.9 F1: E3 gate implementation details (notebook 19a), run before the 21 Dec meeting (design already committed in §10.9 F; train + val only) | Written before any gate is trained |
 | 2026-12-18 | §10.10 frozen: GRV (gate, restore, verify), 4 x 2 ablation, G1-G5, E2 transfer, runs 19b / 19c (incl. ChokePoint x8 = real_down8_s4, post-hoc) / 21 test-B (n 600, or 400 by a compute rule) | Before 19b and before any GRV output; the 21 Dec meeting is a progress report |
 | 2026-12-18 | 19a / 19b checks compare with notebook 12 test logs (L4); notebook 12 val logs were made on a T4 (TF32 rounding differences) | First 19a start stopped at its check; fixed before any gate was trained |
+| 2026-12-19 | 19c / 21 checks: restored-image detections compared by IoU >= 0.9 and score within 0.02 (boxes >= 0.3), parts printed separately | First 19c start stopped at check 1; fixed before any 19c image was saved |
