@@ -53,6 +53,12 @@ class FakeP4:
 OT.WholeImageRestorer = FakeP4
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; plt.show = lambda: None
 
+
+def _first(root, tc):
+    from frcd import study as _st
+    t, c = tc.split('/')
+    recs = _st.read_condition(root, t, c)
+    return recs[sorted(recs)[0]]
 nb = json.load(open(REPO / 'notebooks/19c_grv_test.ipynb'))
 cells = [''.join(c['source']) for c in nb['cells'] if c['cell_type'] == 'code'][2:]
 E3J = DRV / 'outputs/e3_v1/e3_gate_v1.json'; GVJ = DRV / 'outputs/grv_v1/grv_v1.json'
@@ -80,16 +86,19 @@ g = run()
 assert g['status'] == 'finished', g['status']
 want = 503 + 503 + 503 * 2 + 452 + 600 * 14
 assert int(g['prog'].done.sum()) == want, (int(g['prog'].done.sum()), want)
-x8 = json.loads(open(OUT / 'chokepoint_test_x8/real_down8_s4/shard0of1.jsonl').readline())
+x8 = _first(OUT, 'chokepoint_test_x8/real_down8_s4')
 assert x8['params']['down'] == 8 and {'P0|scrfd_10g', 'P3g_codeformer_0.5|yolo5face_m', 'P4_gfpgan|retinaface_r50',
                                       'P3e_gfpgan|scrfd_10g', 'P3o_gfpgan|yolo5face_m'} <= set(x8['dets'])
 assert not any('_e2' in k for k in x8['dets'])
-x8e = json.loads(open(OUT / 'chokepoint_test_x8_e2/real_down8_s4/shard0of1.jsonl').readline())
+x8e = _first(OUT, 'chokepoint_test_x8_e2/real_down8_s4')
 assert set(x8e['dets']) == {f'{a}|{n}' for a in ('P1', 'P3e_gfpgan', 'P3e_codeformer_0.5') for n in E2B}
-dfr = json.loads(open(OUT / 'darkface_test_grv/real_lowlight_s2/shard0of1.jsonl').readline())
-assert {'LL_P3e_gfpgan|yolo5face_m_e2', 'P3e_codeformer_0.5|retinaface_r50'} <= set(dfr['dets']) and 'LL_scrfd_10g' in dfr['gate_p']
-wn = json.loads(open(OUT / 'wider_test_grv/s2_none/shard0of1.jsonl').readline())
-assert len(wn['dets']) == 15 and set(wn['gate_p']) == set(BIAS) | set(E2B)
+dfr = _first(OUT, 'darkface_test_grv/real_lowlight_s2')
+assert {'LL_P3e_gfpgan|yolo5face_m', 'P3e_codeformer_0.5|retinaface_r50'} <= set(dfr['dets']) and 'LL_scrfd_10g' in dfr['gate_p']
+assert not any('_e2' in k for k in dfr['dets'])
+wn = _first(OUT, 'wider_test_grv/s2_none')
+assert len(wn['dets']) == 9 and set(wn['gate_p']) == set(BIAS)
+cg = _first(OUT, 'chokepoint_test_grv/real_s2')
+assert set(cg['gate_p']) == set(BIAS) | set(E2B)
 g = run(); assert g['status'] == 'finished' and int(g['prog'].done.sum()) == want
 print('records ok | unassign calls:', len(UN))
 print('DRY RUN 19c OK')

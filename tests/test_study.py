@@ -107,3 +107,27 @@ def test_count_done_among_this_shards_ids(tmp_path):
             runlog.append(tmp_path / "t" / "c" / f"{shard}.jsonl", {"image_id": f"{shard}_{i}", "x": 1})
     assert study.count_done(tmp_path, "t", "c") == 6
     assert study.count_done(tmp_path, "t", "c", ["shard1of2_0", "shard1of2_1", "other"]) == 2
+
+
+def test_chunked_writes_resume_and_merge(tmp_path):
+    """Records go to once-written chunk files; resume reads main file + chunks; a time stop writes the buffer."""
+    from frcd import runlog
+    man = _images(tmp_path, [100] * 7)
+    out = tmp_path / "out"
+    d = out / "t" / "s2_blur"
+    runlog.append(d / "shard0of1.jsonl", {"image_id": "im0", "params": {}, "dets": {}})   # an old single-file line
+    c = study.run_shard(man, tmp_path, out, "t", ["s2_blur"], {"a": StubDet(0.9)}, {}, ("P0",), chunk=3)
+    assert c["s2_blur"] == 6                                   # im0 was already saved
+    chunks = sorted(d.glob("shard0of1_c*.jsonl"))
+    assert [sum(1 for _ in open(p)) for p in chunks] == [3, 3]
+    assert not list(d.glob(".*tmp"))
+    assert study.count_done(out, "t", "s2_blur") == 7 and len(study.read_condition(out, "t", "s2_blur")) == 7
+    assert study.shard_done(d / "shard0of1.jsonl") == {f"im{i}" for i in range(7)}
+    c = study.run_shard(man, tmp_path, out, "t", ["s2_blur"], {"a": StubDet(0.9)}, {}, ("P0",), chunk=3)
+    assert c["s2_blur"] == 0                                   # nothing left
+    out2 = tmp_path / "out2"                                   # time limit: the partial buffer is written
+    c = study.run_shard(man, tmp_path, out2, "t", ["s2_blur"], {"a": StubDet(0.9)}, {}, ("P0",), chunk=50,
+                        time_budget_s=0.0)
+    assert c.get("stopped_early")
+    c = study.run_shard(man, tmp_path, out2, "t", ["s2_blur"], {"a": StubDet(0.9)}, {}, ("P0",), chunk=50)
+    assert study.count_done(out2, "t", "s2_blur") == 7

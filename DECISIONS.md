@@ -811,6 +811,14 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   restored counts and P3e / P3o agreement are printed for information. Consequence recorded for the paper:
   arms computed in different sessions can differ by rounding; every paired comparison of GRV (P3e and its P1)
   uses detections from the same 19c / 21 session; P3 / P3o of test-A come from notebook 12.
+- **19c run 1 (19-20 Dec, L4, 16.7 h, 0 errors): Drive lost written lines.** WIDER test 14 x 600 and ChokePoint
+  s2 / x4 complete; ChokePoint x8 showed 503/503 when its job ended but only 132 lines remained on Drive at the
+  end of the session (the Drive copy of that file was last modified 5 minutes into the job), and DARK FACE ended
+  at 450/452 after two redo passes. Cause: many small appends to one large file on the Drive mount; Drive kept an
+  older copy of the file. Fix (before rerunning anything): `study.run_shard` writes every 20 images to a NEW chunk
+  file (`<shard>_c<time>_<k>.jsonl`, temporary name then rename) and never appends to a file after writing it;
+  resume and analysis read the main file plus all chunks (last record wins). The missing x8 / DARK FACE images are
+  rerun with the same code and settings (19c run 2). 16c checks every image-condition before scoring.
 - **19b run (18-19 Dec, L4, about 4 h incl. fitting; commit 931bc12):** both checks passed; 2,800 of 2,800 val
   image-conditions; 25 verify models frozen (`configs/frozen/grv_v1.json`) before 19c. Fact for the transfer
   test: the fine-tuned detectors log far more low-score detections (verify fitting rows: RetinaFace-E2 about
@@ -861,3 +869,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-18 | §10.10 frozen: GRV (gate, restore, verify), 4 x 2 ablation, G1-G5, E2 transfer, runs 19b / 19c (incl. ChokePoint x8 = real_down8_s4, post-hoc) / 21 test-B (n 600, or 400 by a compute rule) | Before 19b and before any GRV output; the 21 Dec meeting is a progress report |
 | 2026-12-18 | 19a / 19b checks compare with notebook 12 test logs (L4); notebook 12 val logs were made on a T4 (TF32 rounding differences) | First 19a start stopped at its check; fixed before any gate was trained |
 | 2026-12-19 | 19c / 21 checks: restored-image detections compared by IoU >= 0.9 and score within 0.02 (boxes >= 0.3), parts printed separately | First 19c start stopped at check 1; fixed before any 19c image was saved |
+| 2026-12-20 | Logs written in once-written chunk files (Drive lost appended lines of the ChokePoint x8 and DARK FACE 19c logs); missing images rerun | Data-safety fix; no change to methods or analysis |

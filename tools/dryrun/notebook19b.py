@@ -41,6 +41,12 @@ o = pipeline.run_image(cv2.imread(str(WT / 'WIDER_val/images' / FILES[T0])), 's4
 runlog.append(OUTD / 'wider_test_e2/s4_blur/shard0of1.jsonl', study.record(o, T0))
 print('fake notebook 12 / 18c val logs written')
 
+
+def _first(root, tc):
+    from frcd import study as _st
+    t, c = tc.split('/')
+    recs = _st.read_condition(root, t, c)
+    return recs[sorted(recs)[0]]
 nb = json.load(open(REPO / 'notebooks/19b_grv_val.ipynb'))
 cells = [''.join(c['source']) for c in nb['cells'] if c['cell_type'] == 'code'][2:]
 E3J = DRV / 'outputs/e3_v1/e3_gate_v1.json'
@@ -68,10 +74,10 @@ want = {f'V-P1|{n}' for n in BIAS} | {f'{a}|{r}|{n}' for a in ('GRV', 'V-P3', 'V
 assert set(fz['models']) == want, set(fz['models']) ^ want
 for k, m in fz['models'].items():
     assert 0 <= m['tau'] <= 1 and len(m['coef']) == (3 if k.startswith('V-P1') else 4) and m['n_pos'] > 0, (k, m)
-r = json.loads(open(OUTD / 'wider_val_grv/s4_lowlight/shard0of1.jsonl').readline())
+r = _first(OUTD, 'wider_val_grv/s4_lowlight')
 assert set(r['gate_p']) == set(BIAS) | set(E2B) and not any(k.startswith('LL_') for k in r['dets'])
 assert {'P3e_gfpgan|scrfd_10g', 'P3e_codeformer_0.5|yolo5face_m_e2'} <= set(r['dets'])
-assert sum(1 for _ in open(OUTD / 'wider_val_grv/s2_none/shard0of1.jsonl')) == 200
+assert study.count_done(OUTD, 'wider_val_grv', 's2_none') == 200
 print({k: round(m['tau'], 3) for k, m in list(fz['models'].items())[:4]})
 n_un = len(UN)
 g2 = run(); assert g2['DONE'] and len(UN) == n_un + 1

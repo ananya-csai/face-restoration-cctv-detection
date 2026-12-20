@@ -9,6 +9,7 @@ continue later. Shard logs of one condition are merged with `read_condition`.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import traceback
@@ -46,7 +47,8 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
               conds: list[str], detectors: dict, models: dict, arms: tuple, shard: int = 0,
               num_shards: int = 1, cand_mode: str = "own", fp16: bool = False, sync=None,
               progress=None, time_budget_s: float | None = None, gt: dict | None = None,
-              meta: dict | None = None, max_consecutive_errors: int = 5, add_ll: bool = True) -> dict:
+              meta: dict | None = None, max_consecutive_errors: int = 5, add_ll: bool = True,
+              chunk: int = 20) -> dict:
     """Run every condition on this shard's images. Returns counts per condition.
     Stops cleanly (after a finished image) when `time_budget_s` is used up.
 
@@ -54,7 +56,14 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
     to `<tag>/errors.jsonl` and skipped, so one bad image cannot end an overnight run; it is
     not marked as done, so the next run tries it again, and the analysis reports any image
     that is still missing. `max_consecutive_errors` failures in a row stop the run, because
-    that means a real bug and not one bad image."""
+    that means a real bug and not one bad image.
+
+    Records are written in chunks of `chunk` images, each to a NEW file
+    `<shard>_c<time>_<k>.jsonl` written once (temporary name, then renamed). Appending many
+    times to one large file on the Google Drive mount lost already-written lines on 19 Dec
+    (Drive restored an older copy), so a file is never appended to after it is written.
+    `chunk=0` keeps the old single-file appending (tests only). A disconnect loses at most
+    the unwritten chunk; those images are redone on the next run."""
     t_start = time.time()
     files = dict(zip(manifest.image_id.astype(str), manifest.file))
     mine = shard_ids(list(files), shard, num_shards)
@@ -68,13 +77,15 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
     streak = 0
     for cond in conds:
         log = shard_log(out_dir, tag, cond, shard, num_shards)
-        done = runlog.done_ids(log)
+        done = shard_done(log)
         todo = [i for i in mine if i not in done]
+        buf = []
         extra = tuple("LL_" + a for a in arms) if ("lowlight" in cond and add_ll) else ()
         it = progress(todo, desc=f"{tag} {cond} [{shard}/{num_shards}]") if progress else todo
         n = 0
         for image_id in it:
             if time_budget_s is not None and time.time() - t_start > time_budget_s:
+                _write_chunk(log, buf)
                 counts[cond] = n
                 counts["stopped_early"] = True
                 return counts
@@ -93,14 +104,52 @@ def run_shard(manifest: pd.DataFrame, images_root: str | Path, out_dir: str | Pa
                                        "time": time.strftime("%Y-%m-%d %H:%M:%S")})
                 _free_gpu()
                 if streak >= max_consecutive_errors:
+                    _write_chunk(log, buf)
                     raise RuntimeError(f"{streak} images failed in a row; last error: {e!r}. "
                                        f"Details in {errlog}") from e
                 continue
             streak = 0
-            runlog.append(log, record(o, image_id))
+            if chunk:
+                buf.append(record(o, image_id))
+                if len(buf) >= chunk:
+                    _write_chunk(log, buf)
+                    buf = []
+            else:
+                runlog.append(log, record(o, image_id))
             n += 1
+        _write_chunk(log, buf)
         counts[cond] = n
     return counts
+
+
+def shard_done(log: str | Path) -> set:
+    """Image ids saved for one shard: its main file plus every chunk file."""
+    log = Path(log)
+    ids = runlog.done_ids(log)
+    if log.parent.exists():
+        for p in log.parent.glob(f"{log.stem}_c*.jsonl"):
+            ids |= runlog.done_ids(p)
+    return ids
+
+
+_CHUNK_N = [0]
+
+
+def _write_chunk(log: Path, recs: list) -> None:
+    """Write `recs` to a new chunk file next to `log`, once: temporary name, then rename."""
+    if not recs:
+        return
+    log = Path(log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    _CHUNK_N[0] += 1
+    name = f"{log.stem}_c{int(time.time() * 1000)}_{_CHUNK_N[0]}.jsonl"
+    tmp = log.parent / ("." + name + ".tmp")
+    with open(tmp, "w") as f:
+        for r in recs:
+            f.write(json.dumps(r, default=runlog._np) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, log.parent / name)
 
 
 def _free_gpu() -> None:

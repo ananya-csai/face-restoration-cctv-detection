@@ -3263,7 +3263,7 @@ this notebook computes no metric.
 Order: ChokePoint x8, ChokePoint, DARK FACE, WIDER test (the longest). Saved after every image, resumable:
 if it stops at the time limit, open it again and **Run all**; it continues where it stopped.
 
-**How to run:** Runtime type **L4**. **Run all.** About 12-15 hours. Send Claude: the check lines, the
+**How to run:** Runtime type **L4**. **Run all.** About 8-10 hours. Send Claude: the check lines, the
 speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -3364,8 +3364,9 @@ ALL_JOBS = {
     'chokepoint_test_x8': ('chokepoint_test_x8', cman, PKG / 'images', CGT, ['real_down8_s4'], DPRE, CORE, R),
     'chokepoint_test_x8_e2': ('chokepoint_test_x8_e2', cman, PKG / 'images', CGT, ['real_down8_s4'], DFT, GRV_ARMS, R),
     'chokepoint_test_grv': ('chokepoint_test_grv', cman, PKG / 'images', CGT, ['real_s2', 'real_down4_s4'], DALL, GRV_ARMS, R),
-    'darkface_test_grv': ('darkface_test_grv', dman, DF['images'], DGT, ['real_lowlight_s2'], DALL, GRV_ARMS, R),
-    'wider_test_grv': ('wider_test_grv', wman, W['images'], WGT, list(degrade.CONDITIONS), DALL, GRV_ARMS, detectors.MAX_SIDE),
+    # compute budget (DECISIONS 10.10 G): the fine-tuned detectors' GRV transfer is run on ChokePoint only
+    'darkface_test_grv': ('darkface_test_grv', dman, DF['images'], DGT, ['real_lowlight_s2'], DPRE, GRV_ARMS, R),
+    'wider_test_grv': ('wider_test_grv', wman, W['images'], WGT, list(degrade.CONDITIONS), DPRE, GRV_ARMS, detectors.MAX_SIDE),
 }
 JOBS = [ALL_JOBS[k] for k in JOBS_ON]
 for tag, man, root, gt, conds, dets, arms, ms in JOBS:
@@ -3504,7 +3505,7 @@ NB["21_test_b.ipynb"] = [
 face-size-stratified rule with seed `testB_v1`, 14 conditions. Pretrained detectors: P0, P1, P2, P3, P3o, P3e
 (GFPGAN and CodeFormer w 0.5; LL_ arms on low light; P3o and P3e paste the crops already restored for P3).
 Fine-tuned detectors: P1 (+LL_P1). It is the replication set: results are reported separately from test-A.
-Compute rule fixed beforehand: if the first speed check estimates more than 24 L4-hours, 400 images are used.
+Compute rule fixed beforehand: the largest of 600 / 400 / 300 / 200 images whose first speed-check estimate is at most 16 L4-hours.
 
 Saved after every image, resumable: if it stops (time limit or units), open it again and **Run all**.
 
@@ -3639,12 +3640,14 @@ est = hours_left(bman.image_id.tolist())
 print('speed check: ' + ', '.join(f"{t} {v[False]:.1f} s/image ({v[True]:.1f} low light)" for t, v in sec.items()) +
       f' -> about {est:.1f} h left, about {est * 2.73:.0f} units on L4')
 if not SIZE.exists():
-    n_new = 600 if est <= 24 else 400
-    SIZE.write_text(json.dumps({'n': n_new, 'estimate_h_for_600': round(est, 2), 'rule': 'DECISIONS 10.10 E',
+    # DECISIONS 10.10 G (compute budget): the largest of 600 / 400 / 300 / 200 images whose estimate is <= 16 L4-hours
+    fits = [n for n in (600, 400, 300, 200) if est * n / N_B <= 16]
+    n_new = fits[0] if fits else 200
+    SIZE.write_text(json.dumps({'n': n_new, 'estimate_h_for_600': round(est * 600 / N_B, 2), 'rule': 'DECISIONS 10.10 G',
                                 'time': time.strftime('%Y-%m-%d %H:%M:%S')}))
-    print(f'test-B size fixed: {n_new} images (rule: 600 unless the estimate is above 24 L4-hours)')
+    print(f'test-B size fixed: {n_new} images (largest of 600/400/300/200 with an estimate <= 16 L4-hours)')
     if n_new != N_B:
-        raise RuntimeError('Test-B size changed to 400: please Run all again (nothing was saved). Send Claude this line.')
+        raise RuntimeError(f'Test-B size fixed at {n_new}: please Run all again (nothing was saved). Send Claude this line.')
 '''),
     code(r'''
 # The real run (resumable). When it ends it prints a summary, saves progress and disconnects.
