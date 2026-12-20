@@ -3263,7 +3263,7 @@ this notebook computes no metric.
 Order: ChokePoint x8, ChokePoint, DARK FACE, WIDER test (the longest). Saved after every image, resumable:
 if it stops at the time limit, open it again and **Run all**; it continues where it stopped.
 
-**How to run:** Runtime type **L4**. **Run all.** About 8-10 hours. Send Claude: the check lines, the
+**How to run:** Runtime type **L4**. **Run all.** About 12-15 hours. Send Claude: the check lines, the
 speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -3364,9 +3364,8 @@ ALL_JOBS = {
     'chokepoint_test_x8': ('chokepoint_test_x8', cman, PKG / 'images', CGT, ['real_down8_s4'], DPRE, CORE, R),
     'chokepoint_test_x8_e2': ('chokepoint_test_x8_e2', cman, PKG / 'images', CGT, ['real_down8_s4'], DFT, GRV_ARMS, R),
     'chokepoint_test_grv': ('chokepoint_test_grv', cman, PKG / 'images', CGT, ['real_s2', 'real_down4_s4'], DALL, GRV_ARMS, R),
-    # compute budget (DECISIONS 10.10 G): the fine-tuned detectors' GRV transfer is run on ChokePoint only
-    'darkface_test_grv': ('darkface_test_grv', dman, DF['images'], DGT, ['real_lowlight_s2'], DPRE, GRV_ARMS, R),
-    'wider_test_grv': ('wider_test_grv', wman, W['images'], WGT, list(degrade.CONDITIONS), DPRE, GRV_ARMS, detectors.MAX_SIDE),
+    'darkface_test_grv': ('darkface_test_grv', dman, DF['images'], DGT, ['real_lowlight_s2'], DALL, GRV_ARMS, R),
+    'wider_test_grv': ('wider_test_grv', wman, W['images'], WGT, list(degrade.CONDITIONS), DALL, GRV_ARMS, detectors.MAX_SIDE),
 }
 JOBS = [ALL_JOBS[k] for k in JOBS_ON]
 for tag, man, root, gt, conds, dets, arms, ms in JOBS:

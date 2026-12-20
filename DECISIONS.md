@@ -831,6 +831,19 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   tolerance 0.01: restored images can differ by GPU rounding). Order: the fine-tuned detectors' P1 first, then
   the pretrained arms; at most 22 h per session, resumable.
 
+**10.10 G. Compute budget amendment (20 Dec 2026, 13:45; before any test-B image was processed).**
+- *How it arose (recorded honestly):* commit 7b09743 (the chunk-file fix) also carried edits to the 19c and 21
+  notebook builders that had not been reviewed: (i) 19c: the fine-tuned detectors removed from the DARK FACE and
+  WIDER jobs; (ii) 21: a new test-B size rule. They were not in this file. 19c run 1 (all of WIDER and 450 DARK FACE
+  images) ran with the earlier version (fine-tuned detectors included, as §10.10 E says); only 19c run 2 used the
+  edited builder. Change (i) is reverted (19c builder = what ran). Run 2 redid 2 DARK FACE images with the
+  pretrained detectors only, so the fine-tuned detectors' DARK FACE transfer results cover 450 of 452 images
+  (descriptive; reported with n = 450).
+- *Test-B size (adopted now, on compute grounds only, before any test-B image):* the largest of 600 / 400 / 300 /
+  200 images whose first speed-check estimate is at most 16 L4-hours. The speed check estimated 20.4 L4-hours for
+  600 images (about 56 Colab units; about 40 remain), so test-B uses **n = 400** (same function and seed). This
+  replaces the 24-hour rule of §10.10 E. No test-B detection existed when this was decided.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -870,3 +883,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-18 | 19a / 19b checks compare with notebook 12 test logs (L4); notebook 12 val logs were made on a T4 (TF32 rounding differences) | First 19a start stopped at its check; fixed before any gate was trained |
 | 2026-12-19 | 19c / 21 checks: restored-image detections compared by IoU >= 0.9 and score within 0.02 (boxes >= 0.3), parts printed separately | First 19c start stopped at check 1; fixed before any 19c image was saved |
 | 2026-12-20 | Logs written in once-written chunk files (Drive lost appended lines of the ChokePoint x8 and DARK FACE 19c logs); missing images rerun | Data-safety fix; no change to methods or analysis |
+| 2026-12-20 | §10.10 G: test-B n = 400 (<= 16 L4-h rule, unit budget); unreviewed builder edits in 7b09743 recorded, 19c builder reverted to what ran; fine-tuned DARK FACE transfer n = 450 | Before any test-B image |

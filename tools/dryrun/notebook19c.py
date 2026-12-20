@@ -93,10 +93,9 @@ assert not any('_e2' in k for k in x8['dets'])
 x8e = _first(OUT, 'chokepoint_test_x8_e2/real_down8_s4')
 assert set(x8e['dets']) == {f'{a}|{n}' for a in ('P1', 'P3e_gfpgan', 'P3e_codeformer_0.5') for n in E2B}
 dfr = _first(OUT, 'darkface_test_grv/real_lowlight_s2')
-assert {'LL_P3e_gfpgan|yolo5face_m', 'P3e_codeformer_0.5|retinaface_r50'} <= set(dfr['dets']) and 'LL_scrfd_10g' in dfr['gate_p']
-assert not any('_e2' in k for k in dfr['dets'])
+assert {'LL_P3e_gfpgan|yolo5face_m_e2', 'P3e_codeformer_0.5|retinaface_r50'} <= set(dfr['dets']) and 'LL_scrfd_10g' in dfr['gate_p']
 wn = _first(OUT, 'wider_test_grv/s2_none')
-assert len(wn['dets']) == 9 and set(wn['gate_p']) == set(BIAS)
+assert len(wn['dets']) == 15 and set(wn['gate_p']) == set(BIAS) | set(E2B)
 cg = _first(OUT, 'chokepoint_test_grv/real_s2')
 assert set(cg['gate_p']) == set(BIAS) | set(E2B)
 g = run(); assert g['status'] == 'finished' and int(g['prog'].done.sum()) == want
