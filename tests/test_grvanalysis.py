@@ -73,3 +73,27 @@ def test_g_verdicts_rules():
     assert not v.iloc[0]        # G1: any Holm harm fails it
     assert not v.iloc[1]        # G2: 4 of 6 pairs < 5
     assert v.iloc[2] and v.iloc[3] and v.iloc[4]
+
+
+def test_pairs_and_counts_helpers():
+    fa = G.pairs_for("s2_lowlight", True)
+    fb = G.pairs_for("s2_none", False)
+    assert "LL-desc" in fa and "LL-desc" not in fb and "P4-desc" in fa and "P4-desc" not in fb
+    assert not any(ref.startswith("P3g") for ref, _ in fb["F"]) and any(ref.startswith("P3g") for ref, _ in fa["F"])
+    W = np.ones((5, 4))
+    cnt = {"a": (np.ones(4), np.full(4, 2.0), np.ones(4)), "b": (np.ones(4), np.zeros(4), np.ones(4))}
+    d = G.fp_diff(cnt, W, "a", "b")
+    assert d["diff"] == -2.0 and d["hi"] < 0 and G.fp_diff(cnt, W, "a", "x") is None
+    pt = pd.DataFrame({"cond": ["c", "c"], "det": ["d", "d"], "arm": ["P1", "P1s"], "ap50": [0.5, 0.48]})
+    assert abs(G.session_drift(pt).iloc[0, 0] - 0.02) < 1e-12
+
+
+def test_f_table_rule():
+    W = np.ones((3, 2))
+    n = np.ones(2) * 10
+    cnt = {"c": {"P1s|scrfd_10g": (np.ones(2) * 2, np.zeros(2), n), "P3_gfpgan|scrfd_10g": (np.ones(2) * 6, np.zeros(2), n),
+                 "P3e_gfpgan|scrfd_10g": (np.ones(2) * 6, np.zeros(2), n)}}
+    hal = {"c": {("c", "", "P3_gfpgan", "scrfd_10g"): (np.ones(2), np.ones(2) * 2),
+                 ("c", "", "P3e_gfpgan", "scrfd_10g"): (np.zeros(2), np.ones(2) * 2)}}
+    f = G.f_table(cnt, hal, W, p1="P1s")
+    assert len(f) == 1 and f.applicable.iloc[0] and f.share.iloc[0] == 1.0 and f.supported.iloc[0]
