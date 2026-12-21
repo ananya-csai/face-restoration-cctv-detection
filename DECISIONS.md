@@ -844,6 +844,26 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   600 images (about 56 Colab units; about 40 remain), so test-B uses **n = 400** (same function and seed). This
   replaces the 24-hour rule of §10.10 E. No test-B detection existed when this was decided.
 
+**10.10 H. Notebook 16c details (22 Dec 2026; written before 16c scores any test image).**
+- *E1 floors (§10.9 D).* `configs/frozen/e1_floors_v1.json` was never made. 16c's first step chooses the floors on
+  WIDER **val** only (notebook 12's `wider_val` logs, 200 images x 14 conditions, non-LL P3 arms, rule of §10.9 D)
+  and saves them (`analysis_v1/final/e1_floors_v1.json`) before any test cell runs; a rerun must reproduce them.
+  A detection is kept only if a P1 detection with IoU >= 0.5 really exists and scores >= f (an unmatched detection
+  is removed even at f = 0.02). E1 family: E1-P3 vs P3 and vs P1 (Holm); E1 on P3g, P3e and P4: descriptive.
+- *Which P1.* On test-A, G2 and G4 compare GRV with the P1 and V-P1 of the same 19c session (P1s), because 19c ran on
+  newer Colab software than notebook 12 (§10.10 E check fixes); P3, P3o and P3g come from notebook 12. G3's
+  applicability and denominator use notebook 12 (P3o - P1, same session); the numerator is GRV - P1s. On test-B
+  all arms come from one session.
+- *G5.* "below 0 in most cells" read literally: the CI of H(GRV) - H(P3) entirely below 0 and the ΔFP/image point
+  estimate below 0. Background candidates come from the GRV run (19c; on test-B the same run).
+- *Holm families* as in 16b: within family x reference arm; G1, G2, G4 each 84 tests; E2, F (P3e vs P1s / P3g /
+  P3o) and E1 as committed. Families named "-desc" (ablation, E2 transfer, low-light, E1 on other arms, real data)
+  get no Holm p-values.
+- *Latency.* The logs time detection and restoration, not the gate (a 32 x 32 CNN) or the verify step (a 4-input
+  logistic regression); the latency table reports P1, P3 and P3e = GRV without them and says so.
+- *Real data.* ChokePoint s2, x4, x8 and DARK FACE: all arms that every image has; the fine-tuned detectors'
+  DARK FACE P3e / GRV on the 450 images that have them (§10.10 G).
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -884,3 +904,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-19 | 19c / 21 checks: restored-image detections compared by IoU >= 0.9 and score within 0.02 (boxes >= 0.3), parts printed separately | First 19c start stopped at check 1; fixed before any 19c image was saved |
 | 2026-12-20 | Logs written in once-written chunk files (Drive lost appended lines of the ChokePoint x8 and DARK FACE 19c logs); missing images rerun | Data-safety fix; no change to methods or analysis |
 | 2026-12-20 | §10.10 G: test-B n = 400 (<= 16 L4-h rule, unit budget); unreviewed builder edits in 7b09743 recorded, 19c builder reverted to what ran; fine-tuned DARK FACE transfer n = 450 | Before any test-B image |
+| 2026-12-22 | §10.10 H: notebook 16c details (E1 floors chosen on val inside 16c before test, P1 of the same session for G2/G4, literal G5 reading, Holm families, latency without gate/verify, DARK FACE n = 450) | Written before 16c scores any test image |

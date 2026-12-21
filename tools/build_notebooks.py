@@ -3689,6 +3689,286 @@ if AUTO_DISCONNECT:
 '''),
 ]
 
+NB["16c_final_analysis.ipynb"] = [
+    md('''
+# 16c — Final analysis: GRV, G1-G5, fine-tuned detectors, E1, test-B and real data (no GPU)
+
+Follows DECISIONS 10.9 D/E/F/H and 10.10 (GRV, ablation, G1-G5, test-B n = 400), all written before these
+results. Uses only the frozen files in `configs/frozen/` and the run logs.
+0. **E1 floors** are chosen on WIDER **val** (notebook 12's val logs) and saved before any test image is scored.
+1. **Test-A** (600 WIDER test images x 14): notebook 12 (P0-P3g), 20 (P4), 19c (P3e, gate), 18c (E2).
+   The Verify step (19b models) re-scores P1, P3e, P3 and P3o. Paired bootstrap (1,000), Holm per family.
+2. **Test-B** (400 new images x 14, notebook 21): the same tables, reported separately (never pooled).
+3. **Real data:** ChokePoint s2 / x4 / x8 and DARK FACE (descriptive, with CIs).
+
+Before anything is scored, every image-condition and every pipeline must be present (the notebook stops if not).
+
+**How to run:** Runtime type **CPU**, and **High-RAM** if offered (no GPU units). **Run all.** About 2-4 hours.
+You can close the tab; if Colab disconnects, just Run all again (nothing is half-written).
+Send Claude screenshots of the SUMMARY cell. Every table is saved in Drive `outputs/analysis_v1/final`.
+'''),
+    BOOT,
+    code(r'''
+!pip install -q -e . --no-deps
+'''),
+    code(r'''
+import json, hashlib, time, zipfile, numpy as np, pandas as pd
+from pathlib import Path
+from frcd import analysis as A, colab, datasets, degrade, evaluate as E, stats as S, study, wider_official
+from frcd import testanalysis as T, grvanalysis as G, chokepoint as cp
+
+N_BOOT = 1000
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUTF = dirs['outputs'] / 'analysis_v1' / 'final'
+OUTF.mkdir(parents=True, exist_ok=True)
+TAU_FILE = 'configs/frozen/operating_thresholds_v1.json'
+assert hashlib.sha256(open(TAU_FILE, 'rb').read()).hexdigest() == '8db566671545f8c526e221f8f9d9a1953d9b721634a0292d0de744bb480d3bac'
+TAUS = json.load(open(TAU_FILE))['taus']
+TAUS_E2 = json.load(open('configs/frozen/operating_thresholds_e2_v1.json'))['taus']
+GV = json.load(open('configs/frozen/grv_v1.json'))
+assert GV == json.loads((dirs['outputs'] / 'grv_v1' / 'grv_v1.json').read_text()), 'GRV file on Drive differs from GitHub'
+MODELS = GV['models']
+tau = lambda key: G.tau_of(key, TAUS, TAUS_E2, MODELS)
+print('thresholds:', TAUS, TAUS_E2, '| verify models:', len(MODELS))
+
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_val')
+recs_gt = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_val_bbx_gt.txt')
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs_gt, gt_off, 'hard'))
+GT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs_gt}
+sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
+IDS_V = sorted(sub[sub.split == 'val'].image_id)
+IDS_A = sorted(sub[sub.split == 'test'].image_id)
+SIZE = json.loads((dirs['outputs'] / 'manifests' / 'wider_testB_size.json').read_text())
+IDS_B = sorted(pd.read_csv(dirs['outputs'] / 'manifests' / f"wider_testB_v1_n{SIZE['n']}.csv").image_id)
+assert len(IDS_V) == 200 and len(IDS_A) == 600 and len(IDS_B) == SIZE['n'] == 400 and not set(IDS_A) & set(IDS_B)
+print('val', len(IDS_V), '| test-A', len(IDS_A), '| test-B', len(IDS_B), 'images')
+
+R_ = G.RESTORERS
+P4A = ('P4_gfpgan', 'P4_codeformer')
+def keys(arms, dets=T.DETS):
+    return [f'{a}|{d}' for a in arms for d in dets]
+NEED_B = (keys(('P0', 'P1', 'P2', 'P1s', 'VP1') + tuple(f'{a}_{r}' for a in ('P3', 'P3o', 'P3e', 'GRV', 'VP3', 'VP3o', 'E1P3', 'E1P3e') for r in R_))
+          + keys(('E2',), G.FT))                                   # test-B: fine-tuned detectors P1 only (10.10 E)
+NEED_A = (NEED_B + keys(tuple(f'{a}_{r}' for a in ('P3g', 'E1P3g') for r in R_) + P4A + tuple('E1' + a for a in P4A))
+          + keys(('E2s',) + tuple(f'{a}_{r}' for a in ('E2P3e', 'E2GRV') for r in R_), G.FT))
+HAL_ARMS = [f'{a}_{r}' for a in ('P3', 'P3g', 'P3e', 'GRV', 'VP3', 'E1P3', 'E1P3e') for r in R_]
+KEEP = ('P1', 'P1s') + tuple(f'{a}_{r}' for a in ('P3', 'P3g', 'P3e', 'GRV') for r in R_)   # records kept for counts
+
+def pairs_for(cond, test_a):
+    """(family, [(ref, arm), ...]); Holm within family x ref (16b convention); '-desc' = no Holm."""
+    ll = 'lowlight' in cond
+    out = {
+        'E2': [(ref, 'E2') for ref in ('P1', 'P2') + tuple(f'{a}_{r}' for a in ('P3', 'P3o') for r in R_)],
+        'F': [(ref, f'P3e_{r}') for r in R_ for ref in ('P1s', f'P3o_{r}') + ((f'P3g_{r}',) if test_a else ())],
+        'E1': [(ref, f'E1P3_{r}') for r in R_ for ref in ('P1', f'P3_{r}')],
+        'E1-desc': [(f'P3e_{r}', f'E1P3e_{r}') for r in R_] + ([(f'P3g_{r}', f'E1P3g_{r}') for r in R_] + [(a, 'E1' + a) for a in P4A] if test_a else []),
+        'ablation-desc': [('P1s', 'VP1')] + [(ref, f'{a}_{r}') for r in R_ for ref, a in
+                         (('P1s', 'P3e'), ('P1s', 'GRV'), ('P1', 'P3'), ('P1', 'VP3'), ('P1', 'P3o'), ('P1', 'VP3o'))],
+        'E2-GRV-desc': [('E2s', f'E2{a}_{r}') for a in ('P3e', 'GRV') for r in R_],
+    }
+    if ll:
+        out['LL-desc'] = [('P1', 'LL_P1'), ('LL_P1', 'LL_E2')] + [(f'LL_{a}', f'LL_{b}') for r in R_ for a, b in
+                          (('P1s', f'GRV_{r}'), (f'P3_{r}', f'GRV_{r}'), ('P1', f'P3_{r}'))]
+    return out
+
+def compare(caches, test_a):
+    rows = []
+    for cond, c in caches.items():
+        for fam, pr in pairs_for(cond, test_a).items():
+            rows += T.comparisons(c, cond, pr, family=fam)
+    d = T.add_holm(pd.DataFrame(rows))
+    d.loc[d.family.str.endswith('-desc'), 'p_holm'] = np.nan
+    return d
+
+def load_set(name, tag_main, tag_grv, tag_e2, tag_p4, ids, need, same_session=False):
+    """Per condition: merge the logs, check completeness, then records, bootstrap caches, H and timing."""
+    W = S.resample_weights(len(ids), N_BOOT)
+    POINT, CACHE, RECS, HAL, TIM = [], {}, {}, {}, []
+    t0 = time.time()
+    for cond in degrade.CONDITIONS:
+        L = {'main': study.read_condition(OUTD, tag_main, cond), 'e2': study.read_condition(OUTD, tag_e2, cond)}
+        L['grv'] = L['main'] if same_session else study.read_condition(OUTD, tag_grv, cond)
+        if tag_p4:
+            L['p4'] = study.read_condition(OUTD, tag_p4, cond)
+        for k, d in L.items():
+            miss = [i for i in ids if i not in d]
+            assert not miss, f'{name} {cond} {k}: {len(miss)} of {len(ids)} images missing'
+        M = {i: G.merge(L['main'][i], L['grv'][i], L['e2'][i], cond, MODELS, same_session,
+                        p4=L['p4'][i] if tag_p4 else None, e1=E1) for i in ids}
+        del L
+        nd = need + (['LL_' + k for k in need] if 'lowlight' in cond else [])
+        bad = [k for k in nd if not all(k in M[i]['dets'] for i in ids)]
+        assert not bad, f'{name} {cond}: pipelines missing in some images: {bad[:6]}'
+        R = T.condition_records(M, GT, ids, cond, sorted({k for i in ids for k in M[i]['dets']}), bins=())
+        POINT.append(G.point_table(R, cond, tau))
+        CACHE[cond] = T.boot_cache(R, W, parts=('all',))
+        RECS[cond] = {k: v for k, v in R.items() if k[1] == 'all' and G.base(A.split_key(k[0])[0]) in KEEP}
+        HAL.update(G.hallucination(M, GT, ids, cond, HAL_ARMS, tau, TAUS))
+        TIM.append(G.timing(M, cond))
+        print(f'{name} {cond:12s} {len(R) // 2} pipelines  ({(time.time() - t0) / 60:.1f} min)')
+        del M, R
+    HC = {}
+    for k, v in HAL.items():
+        HC.setdefault(k[0], {})[k] = v
+    return dict(W=W, PT=pd.concat(POINT, ignore_index=True), C=CACHE, R=RECS, HAL=HAL, HC=HC,
+                TIM=pd.concat(TIM, ignore_index=True))
+
+def analyse(name, D, test_a):
+    G_ = G.g_tables(D['C'], D['R'], D['HC'], D['W'], tau)
+    V = G.g_verdicts(G_)
+    CMP = compare(D['C'], test_a)
+    HT = G.h_table(D['HAL'], D['W'])
+    F7 = G.f_table(D['R'], D['HAL'], D['W'], TAUS)
+    D['PT'].to_csv(OUTF / f'{name}_metrics.csv', index=False)
+    for k, v in G_.items():
+        v.to_csv(OUTF / f'{name}_{k}.csv', index=False)
+    V.to_csv(OUTF / f'{name}_G_verdicts.csv', index=False)
+    CMP.to_csv(OUTF / f'{name}_comparisons.csv', index=False)
+    HT.to_csv(OUTF / f'{name}_hallucination.csv', index=False)
+    F7.to_csv(OUTF / f'{name}_P3e_h7rule.csv', index=False)
+    if test_a:
+        D['TIM'].to_csv(OUTF / f'{name}_timing_ms.csv', index=False)
+    return G_, V, CMP, HT, F7
+'''),
+    code(r'''
+# 0. E1 floors on WIDER val (DECISIONS 10.9 D), saved before any test image is scored (about 5 min)
+VAL = {c: study.read_condition(OUTD, 'wider_val', c) for c in degrade.CONDITIONS}
+for c, d in VAL.items():
+    miss = [i for i in IDS_V if i not in d]
+    assert not miss, f'wider_val {c}: {len(miss)} images missing'
+E1F = G.choose_e1(VAL, GT, IDS_V)
+del VAL
+E1 = E1F['floors']
+f = OUTF / 'e1_floors_v1.json'
+if f.exists():
+    assert json.loads(f.read_text())['floors'] == E1, 'E1 floors differ from the ones saved earlier'
+else:
+    f.write_text(json.dumps(E1F, indent=1))
+print('E1 floors (val):', E1)
+'''),
+    code(r'''
+# 1. Test-A (about 1-2 hours)
+DA = load_set('test-A', 'wider_test', 'wider_test_grv', 'wider_test_e2', 'wider_test_p4', IDS_A, NEED_A)
+GA, VA, CA, HA, FA = analyse('testA', DA, True)
+print('test-A done')
+'''),
+    code(r'''
+# 2. Test-B (about 40-80 min)
+DB = load_set('test-B', 'wider_testB', 'wider_testB', 'wider_testB_e2', None, IDS_B, NEED_B, same_session=True)
+GB, VB, CB, HB, FB = analyse('testB', DB, False)
+CONF = VA[['hypothesis', 'supported']].merge(VB[['hypothesis', 'supported']], on='hypothesis', suffixes=('_testA', '_testB'))
+CONF['confirmed'] = CONF.supported_testA & CONF.supported_testB
+CONF.to_csv(OUTF / 'G_confirmed.csv', index=False)
+print('test-B done')
+'''),
+    code(r'''
+# 3. Real data (descriptive with CIs): ChokePoint s2 / x4 / x8, DARK FACE
+A_ = dirs['outputs'] / 'chokepoint_annot'
+FIN = Path('/content/final_v1_labels')
+if not FIN.exists():
+    with zipfile.ZipFile(A_ / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(FIN)
+gtc = pd.read_csv(A_ / 'final_v1' / 'gt_final_v1.csv')
+CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in cp.load_reviewed(FIN, gtc)}
+CIDS = sorted(gtc[gtc.split == 'test'].image.str[:-4])
+DF = colab.darkface_local()
+DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in datasets.load_darkface(DF['images'], DF['labels'])}
+dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+DIDS = sorted(dsub[dsub.split == 'test'].image_id)
+assert len(CIDS) == 503 and len(DIDS) == 452
+# (name, cond, ids, gt, main tag, P4 tag, GRV tag (None = main), E2 tag, E2 GRV in the E2 tag)
+JOBS = [('ChokePoint s2', 'real_s2', CIDS, CGT, 'chokepoint_test', 'chokepoint_test_p4', 'chokepoint_test_grv', 'chokepoint_test_e2', False),
+        ('ChokePoint x4', 'real_down4_s4', CIDS, CGT, 'chokepoint_test_x4', 'chokepoint_test_x4', 'chokepoint_test_grv', 'chokepoint_test_e2', False),
+        ('ChokePoint x8', 'real_down8_s4', CIDS, CGT, 'chokepoint_test_x8', 'chokepoint_test_x8', None, 'chokepoint_test_x8_e2', True),
+        ('DARK FACE', 'real_lowlight_s2', DIDS, DGT, 'darkface_test', 'darkface_test_p4', 'darkface_test_grv', 'darkface_test_e2', False)]
+RPT, RCMP, RHAL = [], [], []
+for name, cond, ids, gt, tm, tp4, tg, te, e2grv in JOBS:
+    L = {'main': study.read_condition(OUTD, tm, cond), 'e2': study.read_condition(OUTD, te, cond),
+         'p4': study.read_condition(OUTD, tp4, cond)}
+    L['grv'] = L['main'] if tg is None else study.read_condition(OUTD, tg, cond)
+    for k, d in L.items():
+        miss = [i for i in ids if i not in d]
+        assert not miss, f'{name} {k}: {len(miss)} images missing'
+    M = {}
+    for i in ids:
+        m = G.merge(L['main'][i], L['grv'][i], L['e2'][i], cond, MODELS, p4=L['p4'][i], e1=E1)
+        if e2grv:     # x8: the fine-tuned detectors' P3e and gate probabilities are in the E2 job's records
+            m['dets'].update({k: v for k, v in G.merge(None, L['e2'][i], None, cond, MODELS)['dets'].items()
+                              if G.base(A.split_key(k)[0]).startswith('E2')})
+        M[i] = m
+    del L
+    allk = sorted({k for i in ids for k in M[i]['dets']})
+    full = [k for k in allk if all(k in M[i]['dets'] for i in ids)]
+    part = sorted(set(allk) - set(full))
+    W = S.resample_weights(len(ids), N_BOOT)
+    R = T.condition_records(M, gt, ids, cond, full, bins=())
+    RPT.append(G.point_table(R, cond, tau).assign(data=name))
+    c = T.boot_cache(R, W, parts=('all',))
+    fams = pairs_for(cond, True)
+    fams['real'] = [('P0', 'P1'), ('P1', 'E2')] + [('P1', a) for a in T.R_ARMS + P4A] + [('P1', f'P3o_{r}') for r in R_]
+    for fam, pr in fams.items():
+        RCMP += [dict(r, data=name) for r in T.comparisons(c, cond, pr, family=fam)]
+    hal = G.hallucination(M, gt, ids, cond, HAL_ARMS, tau, TAUS)
+    RHAL.append(G.h_table(hal, W).assign(data=name))
+    if part:      # DARK FACE: 2 images without the fine-tuned P3e (DECISIONS 10.10 G); those arms on the rest
+        sids = [i for i in ids if all(k in M[i]['dets'] for k in part)]
+        R2 = T.condition_records(M, gt, sids, cond, part + [k for k in full if G.base(A.split_key(k)[0]).startswith('E2')], bins=())
+        lab = f'{name} ({len(sids)} images)'
+        RPT.append(G.point_table(R2, cond, tau).assign(data=lab))
+        c2 = T.boot_cache(R2, S.resample_weights(len(sids), N_BOOT), parts=('all',))
+        RCMP += [dict(r, data=lab) for r in T.comparisons(c2, cond, fams['E2-GRV-desc'], family='E2-GRV-desc')]
+    print(f'{name}: {len(ids)} images, {len(full)} pipelines' + (f'; {len(part)} on {len(sids)} images' if part else ''))
+    del M, R
+RPT = pd.concat(RPT, ignore_index=True); RCMP = pd.DataFrame(RCMP); RHAL = pd.concat(RHAL, ignore_index=True)
+RPT.to_csv(OUTF / 'real_metrics.csv', index=False); RCMP.to_csv(OUTF / 'real_comparisons.csv', index=False)
+RHAL.to_csv(OUTF / 'real_hallucination.csv', index=False)
+'''),
+    code(r'''
+# SUMMARY (send Claude screenshots of this output)
+pd.set_option('display.width', 250); pd.set_option('display.max_columns', 40)
+print('=' * 90); print('HYPOTHESES G1-G5 (DECISIONS 10.10 C). confirmed = supported on test-A and test-B'); display(CONF)
+print('\ntest-A details'); display(VA); print('test-B details'); display(VB)
+AB = ['P1s', 'VP1', 'P3e', 'GRV', 'P3', 'VP3', 'P3o', 'VP3o']
+def ablation(PT):
+    rows = []
+    for det in T.DETS:
+        for r in R_:
+            row = {'det': det, 'restorer': r}
+            for a in AB:
+                k = a if a in ('P1s', 'VP1') else f'{a}_{r}'
+                row[a] = PT[(PT.det == det) & (PT.arm == k)].ap50.mean()
+            rows.append(row)
+    return pd.DataFrame(rows).round(3)
+for name, D in (('test-A', DA), ('test-B', DB)):
+    print(f'\n{name}: mean AP50 over the 14 conditions. Restore none (P1s) / gated (P3e) / all (P3) / oracle (P3o); V = with verify')
+    display(ablation(D['PT']))
+def counts(CMP, fam):
+    d = CMP[CMP.family == fam].copy()
+    if not len(d):
+        return d
+    d['result'] = np.where(d.p_holm.notna() & (d.p_holm >= 0.05), 'no practical difference (Holm)', d.verdict)
+    return d.groupby(['ref', 'arm']).result.value_counts().unstack(fill_value=0)
+for fam, title in (('E2', 'fine-tuned detector E2 minus each pipeline'), ('F', 'P3e (gate only) vs P1 / P3g / P3o'),
+                   ('E1', 'E1 filter on P3 vs P3 and P1')):
+    for name, CMP in (('test-A', CA), ('test-B', CB)):
+        print(f'\n{name} {fam}: {title} (counts over detectors x 14 conditions)'); display(counts(CMP, fam))
+print('\nInvented faces H (mean over conditions, non-LL)')
+for name, HT in (('test-A', HA), ('test-B', HB)):
+    print(name); display(HT[HT.pre == 'none'].pivot_table(index='arm', columns='det', values='H').round(3))
+e2m = DA['PT'][DA['PT'].arm.isin(['P1', 'E2', 'E2s', 'E2P3e_gfpgan', 'E2GRV_gfpgan', 'E2GRV_codeformer_0.5'])].pivot_table(index='arm', columns='det', values='ap50')
+print('\ntest-A mean AP50: pretrained P1 vs fine-tuned (E2) and GRV on the fine-tuned detectors'); display(e2m.round(3))
+print('\nReal data AP50')
+show = ['P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3e_gfpgan', 'GRV_gfpgan', 'GRV_codeformer_0.5', 'E2', 'E2GRV_gfpgan', 'LL_P1', 'LL_GRV_gfpgan', 'LL_E2']
+display(RPT[RPT.arm.isin(show)].pivot_table(index=['data', 'arm'], columns='det', values='ap50').round(3))
+print('\nMedian ms per image (test-A, mean over conditions; gate and verify not included)')
+display(DA['TIM'].groupby(['arm', 'det']).ms.mean().unstack().round(0))
+print('\nE1 floors:', E1)
+print('files in', OUTF, ':', len(list(OUTF.iterdir())))
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)
@@ -4164,7 +4444,7 @@ if AUTO_DISCONNECT:
 ]
 
 
-CPU_NOTEBOOKS = {"16_analysis_val.ipynb", "16b_analysis_test.ipynb", "18a_e2_train_data.ipynb"}
+CPU_NOTEBOOKS = {"16_analysis_val.ipynb", "16b_analysis_test.ipynb", "16c_final_analysis.ipynb", "18a_e2_train_data.ipynb"}
 
 
 def main():

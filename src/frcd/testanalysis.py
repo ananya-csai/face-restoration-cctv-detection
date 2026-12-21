@@ -197,7 +197,7 @@ def h5_trend(hal: dict, W: np.ndarray) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def h7_table(records_by_cond: dict, hal: dict, W: np.ndarray, taus: dict) -> pd.DataFrame:
+def h7_table(records_by_cond: dict, hal: dict, W: np.ndarray, taus: dict, gated: str = "P3g_") -> pd.DataFrame:
     """Recall share of the gated arm and ΔH vs always-restore, per restorer x cond x det."""
     rows = []
     ones = np.ones((1, W.shape[1]))
@@ -205,7 +205,7 @@ def h7_table(records_by_cond: dict, hal: dict, W: np.ndarray, taus: dict) -> pd.
         for pre in ("", "LL_"):
             for det in DETS:
                 for p3 in P3_ARMS:
-                    pg = p3.replace("P3_", "P3g_")
+                    pg = p3.replace("P3_", gated)
                     keys = [(f"{pre}{a}|{det}", "all") for a in ("P1", p3, pg)]
                     if not all(k in recs for k in keys):
                         continue
