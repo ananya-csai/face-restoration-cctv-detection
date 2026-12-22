@@ -908,6 +908,10 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   of 14 conditions on test-A and on test-B. "Real loss holds": every new seed has the CI of E2 - P1 on DARK FACE entirely
   below 0 (without Zero-DCE). If either fails, the paper says the result depends on the training run. All seeds are
   reported whatever they show; none is dropped.
+- *Result (23 Dec, notebooks 18d / 18e).* Seed 3: 9/9 epochs, 1.44 L4-h, weights sha256 8cd9d843..., threshold 0.2766. The
+  first-seed rows of 16c were reproduced (largest difference 9.7e-17). Both parts of the rule hold: Holm-significant help
+  in 13/14 (test-A) and 12/14 (test-B), no harm; DARK FACE E2 - P1 = -0.035 [-0.044, -0.026] (first seed -0.028
+  [-0.037, -0.018]).
 
 ## 11. Change log
 
@@ -953,3 +957,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-22 | §10.10 I: DARK FACE scored without P4 (log has 37 of 452 images, Drive line loss); 16c cache key by analysis code | After test-A / test-B tables; affects neither |
 | 2026-12-22 | §10.11: second training seed (3; optionally 4) for the fine-tuned YOLO5Face, notebooks 18d / 18e, wording rules | Post-hoc, after 16c; written before any new training |
 | 2026-12-22 | §10.11: no seed 4. Remaining runs are final: 18d, 18e, 17a (figures, tables), 17b (example pictures); no further experiments, DARK FACE P4 is not rerun | Scope closed before any seed 3 result |
+| 2026-12-23 | §10.11: results of 18d / 18e added | Rule fixed on 22 Dec, applied unchanged |
