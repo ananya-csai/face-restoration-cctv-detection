@@ -889,6 +889,26 @@ post-hoc, descriptive arm; no hypothesis (G1-G5, E2, F, E1 families) uses it on 
 check. This change was made after the test-A and test-B tables were seen; it touches neither. The 16c cache key now
 uses the last commit that changed `src/frcd` or `configs/frozen`, so a notebook text change keeps finished conditions.
 
+**10.11 Second training seed for the fine-tuned YOLO5Face (22 Dec 2026; written after the 16c results, before any new
+training).** Post-hoc addition. *Why:* in 16c the fine-tuned detectors (one training run each) beat P1 on both synthetic
+test sets but were worse than P1 on DARK FACE. A result that changes sign should not rest on one training run.
+- *What is trained.* YOLO5Face-m again with **seed 3** (the first run used the repo's own seed, 2). Everything else as in
+  §10.9 E2 and fixed, not re-estimated: the 18a images, hyp file, image size 800, batch 16, **9 epochs**, last checkpoint,
+  L4. No speed check. Library versions may differ from 18 Dec (written to `env.json`). Seed 4 only if at least 5
+  compute units are left after seed 3; that choice does not depend on seed 3's results.
+- *RetinaFace is not repeated:* its training needs 19.5 GB of GPU memory (more than a T4 has) and about 12 L4 units, which
+  are not available. It keeps one training run; stated as a limitation.
+- *Runs (18e).* P1 input (LL_P1 too on low light) on WIDER val, test-A, test-B, ChokePoint s2 / x4 / x8 and DARK FACE test.
+  May run on a T4: the T4-L4 score difference measured in 19a was at most 0.0002. Operating threshold per seed from WIDER
+  val (§10.5 rule).
+- *Analysis.* AP50 of each seed minus AP50 of pretrained P1, paired bootstrap as before (1,000, margin 0.01), Holm over the
+  14 conditions per seed and test set. Before any new number is shown, the code must reproduce 16c's published
+  E2 - P1 rows of the first seed. Also reported: the range over seeds.
+- *How the wording is decided (fixed now).* "Synthetic gain holds": every new seed has Holm-significant help in at least 7
+  of 14 conditions on test-A and on test-B. "Real loss holds": every new seed has the CI of E2 - P1 on DARK FACE entirely
+  below 0 (without Zero-DCE). If either fails, the paper says the result depends on the training run. All seeds are
+  reported whatever they show; none is dropped.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -931,3 +951,4 @@ uses the last commit that changed `src/frcd` or `configs/frozen`, so a notebook 
 | 2026-12-20 | §10.10 G: test-B n = 400 (<= 16 L4-h rule, unit budget); unreviewed builder edits in 7b09743 recorded, 19c builder reverted to what ran; fine-tuned DARK FACE transfer n = 450 | Before any test-B image |
 | 2026-12-22 | §10.10 H: notebooks 16c / 16d details (threshold re-derivation check, E1 floors chosen on val inside 16c before test, P1 of the same session, literal G5 reading, Holm families, H6 with P4, resume cache, 16d latency with gate + verify, DARK FACE n = 450) | Written before 16c scores any test image |
 | 2026-12-22 | §10.10 I: DARK FACE scored without P4 (log has 37 of 452 images, Drive line loss); 16c cache key by analysis code | After test-A / test-B tables; affects neither |
+| 2026-12-22 | §10.11: second training seed (3; optionally 4) for the fine-tuned YOLO5Face, notebooks 18d / 18e, wording rules | Post-hoc, after 16c; written before any new training |

@@ -46,6 +46,8 @@ ap.add_argument("--shards", default="", help="folder with the notebook 18a shard
 ap.add_argument("--labels", default="", help="wider_face_train_bbx_gt.txt (with --shards)")
 ap.add_argument("--single-gpu", action="store_true", help="one GPU: train with --only on cuda:0 (Colab)")
 ap.add_argument("--workers", type=int, default=2, help="data-loader workers per trainer")
+ap.add_argument("--yolo-epochs", type=int, default=0, help="YOLO5Face: fixed epochs, no speed check (DECISIONS 10.11)")
+ap.add_argument("--yolo-seed", type=int, default=2, help="YOLO5Face training seed (the repo's own is 2)")
 # dry runs only:
 ap.add_argument("--wider-dir", default="", help="use this WIDER train folder instead of downloading")
 ap.add_argument("--cpu", action="store_true")
@@ -212,7 +214,9 @@ r_cmd = [sys.executable, "-u", str(REPO / "tools/kaggle/e2_retinaface.py"), "--c
         (["--cpu"] if args.cpu else [])
 y_cmd = [sys.executable, "-u", str(REPO / "tools/kaggle/e2_yolo5face.py"), "--code", str(code["yolov5-face"]),
          "--data-dir", str(D / "yolo"), "--weights", str(w_yolo), "--out", str(OUT / "yolo5face"),
-         "--budget-h", str(args.budget_h), "--device", "cpu" if args.cpu else "0", "--workers", str(args.workers)] + \
+         "--budget-h", str(args.budget_h), "--device", "cpu" if args.cpu else "0", "--workers", str(args.workers),
+         "--seed", str(args.yolo_seed)] + \
+        (["--epochs", str(args.yolo_epochs)] if args.yolo_epochs else []) + \
         (["--img", "320", "--batch", "4", "--check-images", "20", "--max-epochs", "2"] if small else [])
 procs = {}
 for name, cmd, gpu in (("retinaface", r_cmd, "0"), ("yolo5face", y_cmd, "0" if args.single_gpu else "1")):

@@ -4222,6 +4222,315 @@ if AUTO_DISCONNECT and status == 'finished':
 '''),
 ]
 
+NB["18d_e2_seed_train.ipynb"] = [
+    md("""
+# 18d — Fine-tune YOLO5Face again with another seed (DECISIONS 10.11)
+
+Repeats notebook 18b's YOLO5Face training with **seed 3** (the first run used seed 2). Same images, same settings,
+same 9 epochs, no speed check. It answers one question: was the first result only one lucky or unlucky run?
+
+**How to run:** Runtime → Change runtime type → **L4 GPU** → Save → **Run all** → allow Drive.
+About **1.5-1.8 hours, about 4.5 compute units**. Keep this tab open and the laptop on; an interrupted run starts again
+from the beginning. The runtime disconnects by itself at the end. Send Claude the **STATUS** block.
+"""),
+    BOOT,
+    code(r'''
+# Settings
+SEED = 3                 # first run: 2. Use 4 only if Claude says so
+EPOCHS = 9               # as in the first run - do not change
+WORKERS = 4
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Checks and paths (about 2 minutes)
+!pip install -q -e . --no-deps
+!pip install -q thop seaborn
+import os, json, time, torch
+from pathlib import Path
+from frcd import colab, e2data
+assert SEED in (3, 4) and EPOCHS == 9
+assert torch.cuda.is_available(), 'needs a GPU: Runtime -> Change runtime type -> L4 GPU'
+GPU = torch.cuda.get_device_name(0)
+print('GPU:', GPU, '| CPU cores:', os.cpu_count())
+assert 'L4' in GPU, 'please choose the L4 GPU (the first run was on the L4)'
+dirs = colab.drive_dirs()
+SHARDS = dirs['datasets'] / e2data.TAG
+assert (SHARDS / 'manifest.csv').exists(), 'notebook 18a output not found on Drive'
+first = json.loads((dirs['outputs'] / 'e2_v1' / 'run_yolo5face' / 'yolo5face' / 'summary.json').read_text())
+assert first['epochs_done'] == EPOCHS and first['batch'] == 16 and first['images'] == 12876, first
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_train')
+LABELS = base / 'wider_face_split' / 'wider_face_train_bbx_gt.txt'
+OUT = dirs['outputs'] / 'e2_v1' / f'seed{SEED}' / 'run_yolo5face'
+def finished():             # all planned epochs, and not cut by the time cap
+    q = OUT / 'yolo5face' / 'summary.json'
+    if not (q.exists() and (OUT / 'STATUS.txt').exists() and (OUT / 'STATUS.txt').read_text().startswith('E2 TRAINING FINISHED')):
+        return False
+    d = json.loads(q.read_text())
+    return d.get('seed') == SEED and d.get('epochs') is not None and d.get('epochs_done') == d['epochs']
+DONE = finished()
+print('output folder:', OUT)
+print('ALREADY FINISHED EARLIER - nothing to run; see STATUS below' if DONE else f'ready to train with seed {SEED}')
+'''),
+    code(r'''
+# Training (about 1.5 hours). A progress line every 10 minutes; "epochs finished" goes up to 9.
+T_RUN = time.time()
+if not DONE:
+    !python -u tools/kaggle/run_e2.py --budget-h 4.0 --work /content/e2 --out "{OUT}" --shards "{SHARDS}" --labels "{LABELS}" --single-gpu --only yolo5face --workers {WORKERS} --session-cap-h 4 --yolo-epochs {EPOCHS} --yolo-seed {SEED}
+'''),
+    code(r'''
+# STATUS
+st = (OUT / 'STATUS.txt').read_text().strip() if (OUT / 'STATUS.txt').exists() else 'no status file'
+print('=' * 70)
+print('STATUS:', st if finished() else 'NOT FINISHED - send Claude a screenshot | ' + st)
+q = OUT / 'yolo5face' / 'summary.json'
+if q.exists():
+    d = json.loads(q.read_text()); d.pop('hyp', None)
+    print('this run :', d)
+    same = all(d.get(k) == first[k] for k in ('images', 'batch', 'img', 'epochs'))
+    print('same images, batch, image size and epochs as the first run:', same, '| different weights:', d.get('sha256') != first['sha256'])
+    lg = (OUT / 'yolo5face' / 'train.log').read_text(errors='replace')
+    print([l for l in lg.splitlines() if 'E2 launcher' in l][:1])
+w = OUT / 'yolo5face' / 'train' / 'weights' / 'last.pt'
+print('weights:', w, f'({w.stat().st_size / 1e6:.0f} MB)' if w.exists() else '(NOT FOUND)')
+print(f'this session: {(time.time() - T_RUN) / 3600:.1f} h')
+print('=' * 70)
+if AUTO_DISCONNECT:
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
+NB["18e_e2_seed_eval.ipynb"] = [
+    md("""
+# 18e — Score the new seed(s) of the fine-tuned YOLO5Face (DECISIONS 10.11)
+
+Runs the YOLO5Face weights of notebook 18d on the P1 input of every test set (WIDER val for its threshold, test-A, test-B,
+ChokePoint s2 / x4 / x8, DARK FACE), then compares every seed with the pretrained detector. Before any new number is shown,
+the code must reproduce notebook 16c's published numbers for the first seed, or it stops.
+
+**How to run:** any GPU: the **free T4 is enough** (L4 also works). **Run all.** About 1.5-3 hours on a T4.
+Everything is saved as it goes: if Colab disconnects, press **Run all** again and it continues.
+At the end tell Claude it is done (Claude reads `analysis_v1/final/SEEDS.txt` from Drive).
+"""),
+    BOOT, INSTALL,
+    code(r'''
+# Settings
+HOURS = 8                # most this session may run
+AUTO_DISCONNECT = True
+'''),
+    code(r'''
+# Load data and detectors (about 5-8 minutes)
+!pip install -q thop seaborn
+import json, subprocess, time, traceback, zipfile, cv2, numpy as np, pandas as pd, torch
+from pathlib import Path
+from tqdm.auto import tqdm
+from frcd import analysis as A, checks, colab, datasets, degrade, detectors, restore, seeds as D, stats as S, study, wider_official, chokepoint as cp
+from frcd.pipeline import run_image
+
+assert torch.cuda.is_available(), 'needs a GPU runtime: Runtime -> Change runtime type -> T4 GPU'
+print(torch.cuda.get_device_name(0), '| torch', torch.__version__)
+dirs = colab.drive_dirs()
+OUTD = dirs['outputs'] / 'study_v1'
+OUTF = dirs['outputs'] / 'analysis_v1' / 'final'
+E2DIR = dirs['outputs'] / 'e2_v1'
+SEEDS = [s for s in (3, 4) if (E2DIR / f'seed{s}' / 'run_yolo5face' / 'STATUS.txt').exists()
+         and (E2DIR / f'seed{s}' / 'run_yolo5face' / 'STATUS.txt').read_text().startswith('E2 TRAINING FINISHED')]
+assert SEEDS, 'no finished new seed found: run notebook 18d first'
+for s in SEEDS:
+    d = json.loads((E2DIR / f'seed{s}' / 'run_yolo5face' / 'yolo5face' / 'summary.json').read_text())
+    assert d.get('seed') == s and d.get('epochs') == d.get('epochs_done') == 9 and d['images'] == 12876 and d['batch'] == 16, d
+print('new seeds found:', SEEDS)
+
+A_ = dirs['outputs'] / 'chokepoint_annot'
+PKG = Path('/content/review_pkg')
+if not (PKG / 'manifest_v1.csv').exists():
+    with zipfile.ZipFile(A_ / 'package_v1.zip') as z:
+        z.extractall(PKG)
+FIN = Path('/content/final_v1_labels')
+if not FIN.exists():
+    with zipfile.ZipFile(A_ / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(FIN)
+gtc = pd.read_csv(A_ / 'final_v1' / 'gt_final_v1.csv')
+CGT = {r['image_id']: (r['boxes'], r['ignore']) for r in cp.load_reviewed(FIN, gtc)}
+g_ = gtc[gtc.split == 'test']
+cman = pd.DataFrame({'image_id': g_.image.str[:-4].tolist(), 'file': g_.image.tolist()})
+DF = colab.darkface_local()
+DGT = {r['image_id']: (r['boxes'], r['ignore']) for r in datasets.load_darkface(DF['images'], DF['labels'])}
+dsub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv')
+dman = dsub[dsub.split == 'test'][['image_id', 'file']].reset_index(drop=True)
+W_ = colab.wider_local()
+recs = datasets.load_wider_annotations(W_['gt_txt'])
+gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
+print(datasets.apply_wider_keep(recs, gt_off, 'hard'))
+WGT = {r['image_id']: (r['boxes'], r['ignore']) for r in recs}
+FILES = {r['image_id']: r['file'] for r in recs}
+MANI = dirs['outputs'] / 'manifests'
+sub = pd.read_csv(MANI / 'wider_subset_v2.csv')
+SIZE = json.loads((MANI / 'wider_testB_size.json').read_text())
+def wman(ids):
+    ids = sorted(ids)
+    return pd.DataFrame({'image_id': ids, 'file': [FILES[i] for i in ids]})
+vman, aman = wman(sub[sub.split == 'val'].image_id), wman(sub[sub.split == 'test'].image_id)
+bman = wman(pd.read_csv(MANI / f"wider_testB_v1_n{SIZE['n']}.csv").image_id)
+assert (len(vman), len(aman), len(bman), len(cman), len(dman)) == (200, 600, 400, 503, 452)
+
+C14, M, R = list(degrade.CONDITIONS), detectors.MAX_SIDE, detectors.MAX_SIDE_REAL
+# base tag: (manifest, image folder, ground truth, conditions, detector max side); the small real sets come first
+SETS = {'wider_val': (vman, W_['images'], WGT, C14, M),
+        'darkface_test': (dman, DF['images'], DGT, ['real_lowlight_s2'], R),
+        'chokepoint_test': (cman, PKG / 'images', CGT, ['real_s2', 'real_down4_s4', 'real_down8_s4'], R),
+        'wider_test': (aman, W_['images'], WGT, C14, M),
+        'wider_testB': (bman, W_['images'], WGT, C14, M)}
+for tag, (man, root, gt, conds, ms) in SETS.items():
+    miss = [f for f in man.file if not (Path(root) / f).exists()]
+    assert not miss, f'{tag}: {len(miss)} images missing, e.g. {miss[:3]}'
+    assert all(i in gt for i in man.image_id), f'{tag}: ground truth missing'
+colab.get_yolo5face()
+DET = {}
+for s in SEEDS:
+    d = detectors.build_e2_detector('yolo5face_m_e2', dirs['weights'], E2DIR / f'seed{s}', use_gpu=True)
+    d.name = D.det_name(s)
+    DET[s] = d
+    print(f"seed {s}: {d.weights['epochs']} epochs, weights sha256 {d.weights['sha256'][:12]}...")
+FIRST = detectors.build_e2_detector('yolo5face_m_e2', dirs['weights'], E2DIR, use_gpu=True)
+assert len({d.weights['sha256'] for d in list(DET.values()) + [FIRST]}) == len(SEEDS) + 1, 'two seeds have the same weights'
+MODELS = {'zerodce': restore.ZeroDCE(dirs['weights'])}
+COMMIT = subprocess.run(['git', 'log', '-1', '--format=%H'], capture_output=True, text=True).stdout.strip()
+print('ready')
+'''),
+    code(r'''
+# Checks before anything is saved
+# (1) the first fine-tuned YOLO5Face and the pretrained one, run here, agree with their logs (18c, 12);
+# (2) the new weights give different detections and still find a clear face.
+i0 = sub[sub.split == 'test'].image_id.iloc[0]
+img0 = cv2.imread(str(W_['images'] / FILES[i0]))
+PRE = detectors.build_detector('yolo5face_m', dirs['weights'], use_gpu=True)
+for lab, d, key, tag in (('pretrained', PRE, 'yolo5face_m', 'wider_test'), ('first seed', FIRST, 'yolo5face_m_e2', 'wider_test_e2')):
+    o = run_image(img0, 's4_blur', i0, {key: d}, MODELS, arms=('P1',), gt=WGT[i0])
+    old = D.read_dets(OUTD, tag, 's4_blur', {f'P1|{key}': 'x'})[i0]['x']
+    ok, info = checks.similar(old, o['dets'][('P1', key)], 0.3, 0.8, 0.05)
+    print(f'check 1, {lab}: agrees with the log: {ok} {info}')
+    assert ok, f'{lab} differs from its log: send Claude a screenshot'
+def big_face(i):
+    b, ign = WGT[i]
+    return max([b[k, 3] - b[k, 1] for k in range(len(b)) if not ign[k]], default=0)
+i1 = max(vman.image_id, key=big_face)
+img1 = cv2.imread(str(W_['images'] / FILES[i1]))
+a = run_image(img1, 's2_none', i1, {'first': FIRST}, MODELS, arms=('P1',), gt=WGT[i1])['dets'][('P1', 'first')]
+for s, d in DET.items():
+    b = run_image(img1, 's2_none', i1, {d.name: d}, MODELS, arms=('P1',), gt=WGT[i1])['dets'][('P1', d.name)]
+    diff = a.shape != b.shape or not np.allclose(a, b, atol=1e-4)
+    print(f'check 2, seed {s}: different from the first seed: {diff} | best score on a clear face: {b[:, 4].max(initial=0):.3f}')
+    assert diff and b[:, 4].max(initial=0) >= 0.5, 'send Claude a screenshot'
+del PRE, FIRST
+torch.cuda.empty_cache()
+'''),
+    code(r'''
+# Detection runs (saved every 20 images; a rerun continues where it stopped)
+t_run = time.time()
+status, errors = 'finished', 0
+try:
+    for s, d in DET.items():
+        for base_, (man, root, gt, conds, ms) in SETS.items():
+            tag, ids = f'{base_}_e2s{s}', man.image_id.tolist()
+            d.max_side = ms
+            for attempt in (1, 2):
+                c = study.run_shard(man, root, OUTD, tag, conds, {d.name: d}, MODELS, ('P1',), 0, 1, 'own', False,
+                                    torch.cuda.synchronize, tqdm, HOURS * 3600 - (time.time() - t_run), gt=gt,
+                                    meta={'commit': COMMIT, 'protocol': 'DECISIONS 10.11', 'seed': s,
+                                          'detector_weights': d.weights, 'gpu': torch.cuda.get_device_name(0)})
+                errors += c.get('errors', 0)
+                missing = sum(len(ids) - study.count_done(OUTD, tag, x, ids) for x in conds)
+                if c.get('stopped_early') or not missing:
+                    break
+                print(f'{tag} pass {attempt}: {missing} image-conditions not saved; redoing them')
+            print(f'{tag}: {len(ids) * len(conds) - missing} of {len(ids) * len(conds)} saved | {(time.time() - t_run) / 60:.0f} min')
+            if c.get('stopped_early') or missing:
+                status = 'NOT COMPLETE: press Run all again to continue'
+                break
+        if status != 'finished':
+            break
+except Exception:
+    status = 'ERROR: send Claude a screenshot of the text below'
+    traceback.print_exc()
+print('runs:', status, '| errors:', errors)
+'''),
+    code(r'''
+# Scores (about 10-20 minutes, no GPU work). First the check against 16c, then the new seeds.
+LINES = []
+def show(t, obj=None):
+    s_ = t if obj is None else t + '\n' + (obj.to_string() if hasattr(obj, 'to_string') else str(obj))
+    print(s_ + '\n'); LINES.append(s_ + '\n')
+if status == 'finished':
+    try:
+        vids = vman.image_id.tolist()
+        TAU = {'P1': json.load(open('configs/frozen/operating_thresholds_v1.json'))['taus']['yolo5face_m'],
+               'E2 seed 2': json.load(open('configs/frozen/operating_thresholds_e2_v1.json'))['taus']['yolo5face_m_e2']}
+        for s in SEEDS:
+            pool = []
+            for cond in C14:
+                rv = {i: {'dets': x} for i, x in D.read_dets(OUTD, f'wider_val_e2s{s}', cond, {f'P1|{D.det_name(s)}': 'x'}).items()}
+                pool += A.image_records(rv, WGT, vids, 'x')
+            TAU[f'E2 seed {s}'] = A.operating_thresholds({'x': pool})['x']
+        T, worst = {}, 0.0
+        for lab, base_, first, man in (('testA', 'wider_test', 'wider_test_e2', aman), ('testB', 'wider_testB', 'wider_testB_e2', bman)):
+            ids = man.image_id.tolist()
+            W = S.resample_weights(len(ids), 1000)
+            t = pd.concat([D.compare(D.load(OUTD, c, base_, first, {s: f'{base_}_e2s{s}' for s in SEEDS}, ids), WGT, ids, c, W, TAU)
+                           for c in tqdm(C14, desc=lab)], ignore_index=True)
+            T[lab] = D.add_holm(t)
+            ref = pd.read_csv(OUTF / f'{lab}_comparisons.csv')
+            worst = max(worst, D.reference_check(T[lab], ref))
+        rr = pd.read_csv(OUTF / 'real_comparisons.csv')
+        parts = []
+        for lab, (cond, pre, first) in D.REAL.items():
+            man, _, gt, _, _ = SETS['darkface_test' if lab == 'DARK FACE' else 'chokepoint_test']
+            b_ = 'darkface_test' if lab == 'DARK FACE' else 'chokepoint_test'
+            ids = sorted(man.image_id)
+            t = D.compare(D.load(OUTD, cond, pre, first, {s: f'{b_}_e2s{s}' for s in SEEDS}, ids), gt, ids, cond,
+                          S.resample_weights(len(ids), 1000), TAU)
+            worst = max(worst, D.reference_check(t, rr[rr.data == lab]))
+            parts.append(t.assign(data=lab))
+        T['real'] = pd.concat(parts, ignore_index=True)
+        print(f'CHECK PASSED: first-seed rows reproduce 16c (largest difference {worst:.1e})')
+        ALL = [D.FIRST_SEED] + SEEDS
+        WD = D.wording(T['testA'], T['testB'], T['real'][T['real'].data == 'DARK FACE'], ALL)
+        for k, v in T.items():
+            v.to_csv(OUTF / f'seeds_{k}.csv', index=False)
+        WD.to_csv(OUTF / 'seeds_rule.csv', index=False)
+        (OUTF / 'seeds_thresholds.json').write_text(json.dumps({'taus': TAU, 'commit': COMMIT, 'torch': torch.__version__,
+            'gpu': torch.cuda.get_device_name(0), 'weights': {s: d.weights['sha256'] for s, d in DET.items()}}, indent=1))
+        LINES.clear()
+        show('=' * 90)
+        show('Fine-tuned YOLO5Face, all seeds, minus the pretrained detector (AP50, P1 input). Seed 2 = first run (18b).')
+        show('Rule of DECISIONS 10.11 (new seeds):', WD.round(3).T)
+        n = WD[WD.new]
+        show(f"SYNTHETIC GAIN HOLDS: {bool(n.synthetic_gain_holds.all())} | REAL LOSS HOLDS (DARK FACE): {bool(n.real_loss_holds.all())}")
+        for lab in ('testA', 'testB'):
+            t = T[lab][~T[lab].pipeline.str.startswith('LL_')]
+            show(f'{lab}: AP50 minus P1 per condition', t[t['diff'].notna()].pivot(index='cond', columns='pipeline', values='diff').round(3))
+            show(f'{lab}: mean AP50', t.groupby('pipeline').ap50.mean().round(3))
+        show('Real images', T['real'][['data', 'pipeline', 'ap50', 'recall', 'fp_per_image', 'diff', 'lo', 'hi', 'verdict']].round(3))
+        show(f'thresholds: {TAU}')
+        show(f'check against 16c: largest difference {worst:.1e} | commit {COMMIT[:7]}')
+        (OUTF / 'SEEDS.txt').write_text('\n'.join(LINES))
+    except Exception:
+        status = 'ERROR in the scores: send Claude a screenshot of the text below'
+        traceback.print_exc()
+'''),
+    code(r'''
+# STATUS
+print('=' * 70)
+print('STATUS:', status.upper() if status == 'finished' else status, '| image errors:', errors)
+print('=' * 70)
+if AUTO_DISCONNECT and status == 'finished':
+    from google.colab import drive, runtime
+    drive.flush_and_unmount()   # finish writing every file to Drive before the runtime goes away
+    runtime.unassign()
+'''),
+]
+
 NB["20_offtheshelf_and_chokepoint_x4.ipynb"] = [
     md("""
 # 20 — Off-the-shelf restoration (P4) and ChokePoint x4 (DECISIONS 10.9 A, B)

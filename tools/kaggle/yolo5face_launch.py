@@ -1,4 +1,5 @@
-"""Runs YOLO5Face `train.py` (pinned commit) with five environment fixes, nothing else changed:
+"""Runs YOLO5Face `train.py` (pinned commit) with five environment fixes, nothing else changed
+(plus the seed, if E2_SEED is set; the repo's own seed is 2, DECISIONS 10.11):
 - torch.load defaults to weights_only=False (the repo's checkpoints are full pickled models;
   PyTorch >= 2.6 refuses them by default),
 - Weights & Biases off: the module is blocked, so train.py's `import wandb` fails and it runs with
@@ -37,8 +38,14 @@ NEW = "        if rank in [-1, 0]:  # E2: save every epoch (fork had: and epoch 
 src = open(os.path.join(code, "train.py")).read()
 if src.count(OLD) != 1:
     raise SystemExit("train.py differs from the pinned commit (save condition not found once)")
+src = src.replace(OLD, NEW)
+SEED = int(os.environ.get("E2_SEED", "2"))
+if src.count("    init_seeds(2 + rank)\n") != 1:
+    raise SystemExit("train.py differs from the pinned commit (seed line not found once)")
+src = src.replace("    init_seeds(2 + rank)\n", f"    init_seeds({SEED} + rank)\n")
 dst = os.path.join(code, "train_e2.py")
 with open(dst, "w") as f:
-    f.write(src.replace(OLD, NEW))
+    f.write(src)
+print(f"E2 launcher: init_seeds({SEED} + rank)", flush=True)
 sys.argv = ["train_e2.py"] + sys.argv[2:]
 runpy.run_path(dst, run_name="__main__")

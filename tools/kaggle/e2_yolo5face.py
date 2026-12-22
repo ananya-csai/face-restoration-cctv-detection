@@ -37,6 +37,8 @@ ap.add_argument("--workers", type=int, default=2)
 ap.add_argument("--device", default="0")
 ap.add_argument("--check-images", type=int, default=1000)
 ap.add_argument("--max-epochs", type=int, default=0, help="dry runs only")
+ap.add_argument("--epochs", type=int, default=0, help="fixed number of epochs: no speed check (DECISIONS 10.11)")
+ap.add_argument("--seed", type=int, default=2, help="training seed (the repo's own is 2)")
 args = ap.parse_args()
 
 HERE = Path(__file__).resolve().parent
@@ -81,7 +83,7 @@ for p in sorted((D / "images" / "train").glob("*.png"))[: args.check_images]:
     (S / "labels" / "train" / (p.stem + ".txt")).symlink_to(D / "labels" / "train" / (p.stem + ".txt"))
 (OUT / "data_check.yaml").write_text(yaml.safe_dump(
     {"train": str(S / "images" / "train"), "val": str(D / "images" / "val"), "nc": 1, "names": ["face"]}))
-env = dict(os.environ, WANDB_MODE="disabled", WANDB_DISABLED="true", PYTHONUNBUFFERED="1")
+env = dict(os.environ, WANDB_MODE="disabled", WANDB_DISABLED="true", PYTHONUNBUFFERED="1", E2_SEED=str(args.seed))
 
 
 def run(data_yaml, epochs, batch, name, logfile):
@@ -101,31 +103,36 @@ def tail(p, n=15):
 
 
 batch = args.batch
-for attempt in range(2):
-    code, sec = run(OUT / "data_check.yaml", 1, batch, "speed_check", OUT / "speed_check.log")
-    if code == 0:
-        break
-    txt = Path(OUT / "speed_check.log").read_text(errors="replace")
-    if "out of memory" in txt.lower() and batch > 8:
-        log(f"batch {batch} does not fit in GPU memory; using 8")
-        batch = 8
-        continue
-    log("speed check FAILED:\n" + tail(OUT / "speed_check.log", 30))
-    sys.exit(1)
+if args.epochs:   # fixed run (another seed of a finished one): same epochs and batch, no speed check
+    epochs, sec_img = args.epochs, 0.0
+    log(f"{n_train} images, {epochs} epochs (fixed), batch {batch}, seed {args.seed}")
 else:
-    log("speed check FAILED twice:\n" + tail(OUT / "speed_check.log", 30))
-    sys.exit(1)
-n_check = len(list((S / "images" / "train").glob("*.png")))
-sec_img = sec / n_check
-epochs = max(1, int(args.budget_h * 3600 // (sec_img * n_train)))
-if args.max_epochs:
-    epochs = min(epochs, args.max_epochs)
-log(f"speed check: {sec:.0f} s for one epoch of {n_check} images (incl. start-up) -> "
-    f"{sec_img * n_train / 60:.1f} min/epoch for {n_train} images -> {epochs} epochs in {args.budget_h} h (batch {batch})")
+    for attempt in range(2):
+        code, sec = run(OUT / "data_check.yaml", 1, batch, "speed_check", OUT / "speed_check.log")
+        if code == 0:
+            break
+        txt = Path(OUT / "speed_check.log").read_text(errors="replace")
+        if "out of memory" in txt.lower() and batch > 8:
+            log(f"batch {batch} does not fit in GPU memory; using 8")
+            batch = 8
+            continue
+        log("speed check FAILED:\n" + tail(OUT / "speed_check.log", 30))
+        sys.exit(1)
+    else:
+        log("speed check FAILED twice:\n" + tail(OUT / "speed_check.log", 30))
+        sys.exit(1)
+    n_check = len(list((S / "images" / "train").glob("*.png")))
+    sec_img = sec / n_check
+    epochs = max(1, int(args.budget_h * 3600 // (sec_img * n_train)))
+    if args.max_epochs:
+        epochs = min(epochs, args.max_epochs)
+    log(f"speed check: {sec:.0f} s for one epoch of {n_check} images (incl. start-up) -> "
+        f"{sec_img * n_train / 60:.1f} min/epoch for {n_train} images -> {epochs} epochs in {args.budget_h} h (batch {batch})")
 info = dict(detector="yolo5face_m", images=n_train, batch=batch, img=args.img, sec_per_image_check=round(sec_img, 4),
-            epochs=epochs, budget_h=args.budget_h, hyp=hyp, started=time.strftime("%Y-%m-%d %H:%M:%S"))
+            epochs=epochs, seed=args.seed, budget_h=args.budget_h, hyp=hyp, started=time.strftime("%Y-%m-%d %H:%M:%S"))
 (OUT / "plan.json").write_text(json.dumps(info, indent=1))
 shutil.rmtree(OUT / "speed_check", ignore_errors=True)
+shutil.rmtree(OUT / "train", ignore_errors=True)   # leftovers of an interrupted run
 
 code, sec = run(OUT / "data_e2.yaml", epochs, batch, "train", OUT / "train.log")
 w = OUT / "train" / "weights" / "last.pt"
