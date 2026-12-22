@@ -881,6 +881,14 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
   DARK FACE P3e / GRV on the 450 images that have them (§10.10 G). G1-G5 tables are computed for each and marked
   descriptive.
 
+**10.10 I. DARK FACE P4 log incomplete (22 Dec 2026, found by 16c's completeness check).** Notebook 20 (17 Dec)
+showed the DARK FACE P4 job as finished, but its log on Drive holds 37 of 452 images: lines appended to one large
+file were lost on the Drive mount, the same fault as in 19c run 1, fixed by the chunk files of 7b09743. (The ledger's
+"logs complete" for this job was wrong.) 16c therefore scores DARK FACE without the P4 and E1-P4 arms. P4 is a
+post-hoc, descriptive arm; no hypothesis (G1-G5, E2, F, E1 families) uses it on DARK FACE. All other logs passed the
+check. This change was made after the test-A and test-B tables were seen; it touches neither. The 16c cache key now
+uses the last commit that changed `src/frcd` or `configs/frozen`, so a notebook text change keeps finished conditions.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -922,3 +930,4 @@ E2-GRV; descriptive (no Holm family). SCRFD has no E2 version unless §10.9 E al
 | 2026-12-20 | Logs written in once-written chunk files (Drive lost appended lines of the ChokePoint x8 and DARK FACE 19c logs); missing images rerun | Data-safety fix; no change to methods or analysis |
 | 2026-12-20 | §10.10 G: test-B n = 400 (<= 16 L4-h rule, unit budget); unreviewed builder edits in 7b09743 recorded, 19c builder reverted to what ran; fine-tuned DARK FACE transfer n = 450 | Before any test-B image |
 | 2026-12-22 | §10.10 H: notebooks 16c / 16d details (threshold re-derivation check, E1 floors chosen on val inside 16c before test, P1 of the same session, literal G5 reading, Holm families, H6 with P4, resume cache, 16d latency with gate + verify, DARK FACE n = 450) | Written before 16c scores any test image |
+| 2026-12-22 | §10.10 I: DARK FACE scored without P4 (log has 37 of 452 images, Drive line loss); 16c cache key by analysis code | After test-A / test-B tables; affects neither |

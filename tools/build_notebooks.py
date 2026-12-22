@@ -3723,6 +3723,8 @@ from frcd import testanalysis as T, grvanalysis as G, chokepoint as cp, quality 
 T_START = time.time()
 N_BOOT = 1000
 COMMIT = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+# cache key: the last commit that changed the analysis code or the frozen files (a notebook text change keeps the cache)
+CODE = subprocess.run(['git', 'log', '-1', '--format=%H', '--', 'src/frcd', 'configs/frozen'], capture_output=True, text=True).stdout.strip()
 dirs = colab.drive_dirs()
 OUTD = dirs['outputs'] / 'study_v1'
 OUTF = dirs['outputs'] / 'analysis_v1' / 'final'
@@ -3763,14 +3765,22 @@ NEED_B = G.keys(CORE + GRVK) + G.keys(('E2',), G.FT)                    # test-B
 NEED_A = NEED_B + G.keys(tuple(f'{a}_{r}' for a in ('P3g', 'E1P3g') for r in R_) + G.P4_ARMS + tuple('E1' + a for a in G.P4_ARMS)) + E2GRV
 HAL_ARMS = [f'{a}_{r}' for a in ('P3', 'P3o', 'P3g', 'P3e', 'GRV', 'VP3', 'VP3o', 'E1P3', 'E1P3e') for r in R_] + list(G.P4_ARMS)
 
+NO_P4 = {}                    # data sets scored without the P4 arms (DECISIONS 10.10 I), name -> images present
+
 def read_tags(tags, cond, ids, name):
-    """Logs of one condition for several tags; stops if any image is missing."""
+    """Logs of one condition for several tags; stops if any image is missing. Only exception: the DARK FACE
+    P4 log (written before the chunk-file fix, Drive lost lines): if incomplete, P4 is left out there."""
     L = {}
     for k, tag in tags.items():
         if tag is None:
             continue
         d = study.read_condition(OUTD, tag, cond)
         miss = [i for i in ids if i not in d]
+        if miss and tag == 'darkface_test_p4':
+            NO_P4[name] = len(ids) - len(miss)
+            print(f'NOTE: {tag} has {NO_P4[name]} of {len(ids)} images: DARK FACE is scored without P4')
+            L[k] = {i: {'dets': {}} for i in ids}
+            continue
         assert not miss, f'{name} {cond}: {len(miss)} of {len(ids)} images missing in {tag} (e.g. {miss[:3]})'
         L[k] = d
     return L
@@ -3795,6 +3805,8 @@ def cached(name, cond, key, fn):
     return res, False
 
 def need_check(M, ids, need, cond, name):
+    if name in NO_P4:
+        need = [k for k in need if 'P4_' not in k]
     nd = need + (['LL_' + k for k in need] if 'lowlight' in cond else [])
     bad = [k for k in nd if not all(k in M[i]['dets'] for i in ids)]
     assert not bad, f'{name} {cond}: pipelines missing in some images: {bad[:6]} ({len(bad)} in all)'
@@ -3805,7 +3817,7 @@ def run_set(name, tags, ids, need, gts=None, conds=degrade.CONDITIONS):
     W = S.resample_weights(len(ids), N_BOOT)
     out, t0 = {}, time.time()
     for k, cond in enumerate(conds):
-        key = {'commit': COMMIT, 'n_boot': N_BOOT, 'e1': E1, 'ids': hashlib.md5(''.join(ids).encode()).hexdigest(),
+        key = {'commit': CODE, 'n_boot': N_BOOT, 'e1': E1, 'ids': hashlib.md5(''.join(ids).encode()).hexdigest(),
                'logs': log_bytes(tags, cond), 'shas': SHAS}
         def compute():
             L = read_tags(tags, cond, ids, name)
@@ -3939,7 +3951,7 @@ JOBS = [('ChokePoint s2', 'real_s2', CIDS, CGT, {'main': 'chokepoint_test', 'grv
 RREAL = {}
 for name, cond, ids, gt, tags in JOBS:
     tag = name.replace(' ', '_')
-    key = {'commit': COMMIT, 'n_boot': N_BOOT, 'e1': E1, 'logs': log_bytes(tags, cond), 'shas': SHAS}
+    key = {'commit': CODE, 'n_boot': N_BOOT, 'e1': E1, 'logs': log_bytes(tags, cond), 'shas': SHAS}
     def compute():
         L = read_tags(tags, cond, ids, name)
         grvl = L.get('grv', L['main'])

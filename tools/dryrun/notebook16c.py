@@ -118,7 +118,7 @@ for c in ('real_s2', 'real_down4_s4'):
     write('chokepoint_test_grv', c, cids, GRVA, CG, PRE + FT, gate=True)
     write('chokepoint_test_e2', c, cids, ('P1',), CG, FT)
 write('darkface_test', 'real_lowlight_s2', dids, CORE, DG, PRE)
-write('darkface_test_p4', 'real_lowlight_s2', dids, P4, DG, PRE)
+write('darkface_test_p4', 'real_lowlight_s2', dids[:37], P4, DG, PRE)      # as on Drive: lost lines, 37 of 452
 write('darkface_test_grv', 'real_lowlight_s2', sorted(dids), GRVA, DG, PRE + FT, gate=True, drop=('_e2',))   # 2 images: no E2 arms
 write('darkface_test_e2', 'real_lowlight_s2', dids, ('P1',), DG, FT)
 ann = ROOT / 'outputs/chokepoint_annot/final_v1'; ann.mkdir(parents=True)
@@ -286,7 +286,7 @@ conf = pd.read_csv(OUTF / 'G_confirmed.csv'); assert len(conf) == 5 and conf.con
 rm = pd.read_csv(OUTF / 'real_metrics.csv')
 assert set(rm.data) == {'ChokePoint s2', 'ChokePoint x4', 'ChokePoint x8', 'DARK FACE', 'DARK FACE (450 images)'}, set(rm.data)
 x8 = rm[rm.data == 'ChokePoint x8']; assert {'E2GRV_gfpgan', 'E2s', 'GRV_gfpgan', 'P4_gfpgan', 'E1P4_gfpgan', 'P3g_gfpgan'} <= set(x8.arm)
-df = rm[rm.data == 'DARK FACE']; assert {'LL_GRV_gfpgan', 'LL_E2', 'LL_VP1', 'LL_P4_gfpgan'} <= set(df.arm) and 'E2P3e_gfpgan' not in set(df.arm)
+df = rm[rm.data == 'DARK FACE']; assert {'LL_GRV_gfpgan', 'LL_E2', 'LL_VP1'} <= set(df.arm) and not df.arm.str.contains('P4_').any() and 'E2P3e_gfpgan' not in set(df.arm)
 d450 = rm[rm.data == 'DARK FACE (450 images)']; assert {'E2P3e_gfpgan', 'LL_E2GRV_gfpgan'} <= set(d450.arm) and (d450.n_images == 450).all()
 rc = pd.read_csv(OUTF / 'real_comparisons.csv'); assert rc.p_holm.isna().all() and 'real-desc' in set(rc.family)
 rg = pd.read_csv(OUTF / 'real_G_descriptive.csv'); assert {'G1', 'G5'} <= set(rg.table)
