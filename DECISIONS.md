@@ -913,6 +913,21 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   in 13/14 (test-A) and 12/14 (test-B), no harm; DARK FACE E2 - P1 = -0.035 [-0.044, -0.026] (first seed -0.028
   [-0.037, -0.018]).
 
+**10.12 Paper figures and example pictures (23 Dec 2026; written before any example picture was made or looked at).**
+- *17a (CPU).* Figures, tables and every number quoted in the text come only from the finished result tables; nothing is
+  re-scored. The notebook re-counts G1-G5 from the 84 cells, cross-checks 16c with 18e, and stops if any quoted number differs
+  from `configs/paper_numbers_v1.json` (made from the same Drive files when the notebook was tested).
+- *17b (T4).* Example pictures from ChokePoint test frames only (`docs/licences.md`), SCRFD with GFPGAN, the pair with enough
+  background candidates there (549 at original size; the other two detectors have 10 or fewer). Rules, applied to the logs:
+  (i) invented faces, original-size frames (`real_s2`): the H definition of §10.5; per camera, spots ordered by the number
+  of frames they fool (boxes with IoU >= 0.3 are one spot), the two most frequent spots of each camera (the second outside the first's
+  cut-out, so another object), each shown by its frame with the median score; (ii) whole frame: per camera, the frame with the most invented faces among frames whose labelled faces are all
+  found by both pipelines and where GRV has none (the caption says it is chosen this way); (iii) one real face at 8x lower
+  resolution: the frame with exactly one labelled face of median height. An example is used only if the new GPU run gives the
+  log's decision again, else the next in order; all skips are listed in `examples.csv`. Captions also give the rate over all
+  503 frames, so the pictures are not read as the evidence.
+- *Purpose:* illustration. No result depends on them. Before choosing, 17b must reproduce 16c's H for this pair.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -958,3 +973,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-22 | §10.11: second training seed (3; optionally 4) for the fine-tuned YOLO5Face, notebooks 18d / 18e, wording rules | Post-hoc, after 16c; written before any new training |
 | 2026-12-22 | §10.11: no seed 4. Remaining runs are final: 18d, 18e, 17a (figures, tables), 17b (example pictures); no further experiments, DARK FACE P4 is not rerun | Scope closed before any seed 3 result |
 | 2026-12-23 | §10.11: results of 18d / 18e added | Rule fixed on 22 Dec, applied unchanged |
+| 2026-12-23 | §10.12: paper figures (17a) and example pictures (17b), selection rules | Written before any example picture was made |

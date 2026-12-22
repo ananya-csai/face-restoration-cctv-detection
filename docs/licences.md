@@ -73,8 +73,10 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
    publisher is normal practice for NC datasets, but worth confirming with the
    supervisor if a figure contains dataset images.
 5. **People in the images.** WIDER FACE, DARK FACE and ChokePoint show real,
-   identifiable people. We do no recognition and no identity analysis, publish no
-   crops, and keep figures to the minimum needed.
+   identifiable people. We do no recognition and no identity analysis and keep
+   figures to the minimum needed. (Updated 23 Dec 2026: enlarged cut-outs come from
+   ChokePoint only. They show background spots, plus at most one real face in
+   `fig_face`, which is optional and used only if the supervisor agrees.)
 
 ## Vendored code (`src/frcd/vendor/`)
 
