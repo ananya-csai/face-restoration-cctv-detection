@@ -894,8 +894,8 @@ training).** Post-hoc addition. *Why:* in 16c the fine-tuned detectors (one trai
 test sets but were worse than P1 on DARK FACE. A result that changes sign should not rest on one training run.
 - *What is trained.* YOLO5Face-m again with **seed 3** (the first run used the repo's own seed, 2). Everything else as in
   §10.9 E2 and fixed, not re-estimated: the 18a images, hyp file, image size 800, batch 16, **9 epochs**, last checkpoint,
-  L4. No speed check. Library versions may differ from 18 Dec (written to `env.json`). Seed 4 only if at least 5
-  compute units are left after seed 3; that choice does not depend on seed 3's results.
+  L4. No speed check. Library versions may differ from 18 Dec (written to `env.json`). Only seed 3 is added: the
+  optional seed 4 of the first version of this section was dropped before any seed 3 result existed.
 - *RetinaFace is not repeated:* its training needs 19.5 GB of GPU memory (more than a T4 has) and about 12 L4 units, which
   are not available. It keeps one training run; stated as a limitation.
 - *Runs (18e).* P1 input (LL_P1 too on low light) on WIDER val, test-A, test-B, ChokePoint s2 / x4 / x8 and DARK FACE test.
@@ -952,3 +952,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-22 | §10.10 H: notebooks 16c / 16d details (threshold re-derivation check, E1 floors chosen on val inside 16c before test, P1 of the same session, literal G5 reading, Holm families, H6 with P4, resume cache, 16d latency with gate + verify, DARK FACE n = 450) | Written before 16c scores any test image |
 | 2026-12-22 | §10.10 I: DARK FACE scored without P4 (log has 37 of 452 images, Drive line loss); 16c cache key by analysis code | After test-A / test-B tables; affects neither |
 | 2026-12-22 | §10.11: second training seed (3; optionally 4) for the fine-tuned YOLO5Face, notebooks 18d / 18e, wording rules | Post-hoc, after 16c; written before any new training |
+| 2026-12-22 | §10.11: no seed 4. Remaining runs are final: 18d, 18e, 17a (figures, tables), 17b (example pictures); no further experiments, DARK FACE P4 is not rerun | Scope closed before any seed 3 result |
