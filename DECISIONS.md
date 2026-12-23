@@ -941,6 +941,24 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   direction. Point estimates must equal 16c's (1e-9) or 17a stops. The same background spots return in many walks because the
   cameras do not move, so these intervals describe these two cameras, not CCTV cameras in general (stated in the paper).
 
+**10.14 Paper set, second part (23 Dec 2026; written before any of the items below was computed or any new picture was made).**
+- *Off-the-shelf tools (P4) belong in the main table.* The first version of 17a left them out, and our summary of 22 Dec called
+  "gate + verify without restoration" the best plug-in pipeline. That is wrong: on test-A the official GFPGAN and CodeFormer
+  tools (P4) have a mean AP50 of 54.7 / 54.2-54.3 / 54.5-54.6 (RetinaFace / SCRFD / YOLO5Face) against 54.0 / 50.9 / 47.2 for
+  GRV with GFPGAN. The main table now lists P4 (test-A only: not run on test-B by §10.10, log incomplete on DARK FACE), and bold marks
+  the best of all plug-in pipelines, P2 and P4 included.
+- *GRV against P4 and P2 (test-A), descriptive.* GRV_r - P4_r and GRV_r - P2 for the 84 cells, from the bootstrap values that 16c
+  saved for its own tables (same resamples), same margin. The means above were already known, so this is post hoc, has no
+  hypothesis and no Holm family, and is reported whatever it shows.
+- *Precision-recall curves.* s4_compound on test-A and DARK FACE, three detectors: bicubic, restore-all, GRV, oracle (GFPGAN). Chosen
+  because s4_compound is the condition with all damage types and DARK FACE is the real set with enough faces. The
+  area under every curve must equal the AP50 table (1e-9).
+- *More pictures in 17b* (rules of §10.12 continue): (iv) the 14 damage conditions on the frame of rule (iii), same cut-out, so one person
+  only; (v) GRV step by step on the frame of rule (ii) of camera C1; (vi) the four spots of rule (i) after every enlarging
+  method (bicubic, Real-ESRGAN, GFPGAN, CodeFormer) with the detector score; (vii) failures: the face-free spots that GRV still
+  turns into a face at 8x (`real_down8_s4`, all of them up to four, highest score first). Real faces that GRV misses are given as counts, not as
+  pictures, to keep the one-enlarged-person limit.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -988,3 +1006,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-23 | §10.11: results of 18d / 18e added | Rule fixed on 22 Dec, applied unchanged |
 | 2026-12-23 | §10.12: paper figures (17a) and example pictures (17b), selection rules | Written before any example picture was made |
 | 2026-12-23 | §10.13: ChokePoint intervals with walk-level resampling as committed in §4; 16b, 16c and 18e had resampled frames | Deviation found in an audit; rule written before any corrected interval was computed |
+| 2026-12-23 | §10.14: off-the-shelf tools added to the main table (omitted in the first 17a, and wrongly not named as best plug-in in the 22 Dec summary); descriptive GRV - P4 / P2 comparison; precision-recall curves; picture rules (iv)-(vii) | Audit of the paper notebooks; written before the new comparison and pictures were made |
