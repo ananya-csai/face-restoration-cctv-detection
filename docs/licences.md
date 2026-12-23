@@ -81,8 +81,9 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
    identifiable people. We do no recognition and no identity analysis and keep
    figures to the minimum needed. (Updated 23 Dec 2026: enlarged cut-outs come from
    ChokePoint only. They show background spots, plus at most one real person, the
-   same in `fig_face` and `fig_damage_examples`; both are optional and used only if
-   the supervisor agrees.)
+   same in `fig_face` and `fig_damage_examples`; both are optional. Decided by
+   Ananya on 23 Dec 2026: they may be used, since the licence allows it; the supervisor sees them in the full
+   draft before submission. `fig_failures` shows a second person and is described in the text instead.)
 
 ## Vendored code (`src/frcd/vendor/`)
 
