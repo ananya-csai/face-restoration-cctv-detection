@@ -928,6 +928,19 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   503 frames, so the pictures are not read as the evidence.
 - *Purpose:* illustration. No result depends on them. Before choosing, 17b must reproduce 16c's H for this pair.
 
+**10.13 Correction: unit of the ChokePoint bootstrap (23 Dec 2026; written before any corrected interval was computed).**
+- *What was wrong.* §4 (v0.4, 9 Dec) says the ChokePoint bootstrap resamples person walks, because frames of one walk are
+  not independent. Notebooks 16b, 16c and 18e resampled single frames, as for the other data sets. No later section
+  withdrew the walk rule, so this is a deviation from the plan, found in an audit of the paper notebooks on 23 Dec. Test-A,
+  test-B and DARK FACE are not affected (independent images). Point estimates are not affected.
+- *Correction (17a).* All ChokePoint AP50 differences and H intervals (s2, x4, x8; 16c's tables and 18e's seeds) are computed
+  again from the same logs with 16c's own functions; only the resampling changes: whole clusters are drawn with
+  replacement. Cluster = person walk (`pass` in `gt_final_v1.csv`); face-free frames of one sequence that are at most
+  15 frames apart (the gap rule of `chokepoint.passes`) form one cluster. 1,000 resamples, seed 0, margin 0.01 as before.
+- *Reporting.* The paper gives the walk-level intervals. Every verdict that changes against 16c is listed, whatever its
+  direction. Point estimates must equal 16c's (1e-9) or 17a stops. The same background spots return in many walks because the
+  cameras do not move, so these intervals describe these two cameras, not CCTV cameras in general (stated in the paper).
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -974,3 +987,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-22 | §10.11: no seed 4. Remaining runs are final: 18d, 18e, 17a (figures, tables), 17b (example pictures); no further experiments, DARK FACE P4 is not rerun | Scope closed before any seed 3 result |
 | 2026-12-23 | §10.11: results of 18d / 18e added | Rule fixed on 22 Dec, applied unchanged |
 | 2026-12-23 | §10.12: paper figures (17a) and example pictures (17b), selection rules | Written before any example picture was made |
+| 2026-12-23 | §10.13: ChokePoint intervals with walk-level resampling as committed in §4; 16b, 16c and 18e had resampled frames | Deviation found in an audit; rule written before any corrected interval was computed |
