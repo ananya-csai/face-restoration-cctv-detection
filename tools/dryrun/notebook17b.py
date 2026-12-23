@@ -21,12 +21,15 @@ detectors.build_detector = lambda n, w, use_gpu=True: _build(n, w, use_gpu=False
 _R, _F, _G = restore.RealESRGAN, restore.FaceRestorer, gate.Gate
 import inspect
 def cpu(cls):
-    kw = {'device': 'cpu'} if 'device' in inspect.signature(cls).parameters else {}
+    kw = {'device': 'cpu'} if cls is Tiled or 'device' in inspect.signature(cls).parameters else {}
     return lambda *a, **k: cls(*a, **{**k, **kw})
 class OneByOne(_F):             # 8 faces at once need too much memory on the CPU; the result does not depend on the batch
     def __call__(self, faces, w=0.5, batch=1, **k):
         return super().__call__(faces, w=w, batch=1, **k)
-restore.RealESRGAN, restore.FaceRestorer, gate.Gate = cpu(_R), cpu(OneByOne), cpu(_G)
+class Tiled(_R):                # the same network on smaller pieces, for the small memory here
+    def __init__(self, *a, **k):
+        super().__init__(*a, **{**k, 'tile': 160})
+restore.RealESRGAN, restore.FaceRestorer, gate.Gate = cpu(Tiled), cpu(OneByOne), cpu(_G)
 
 big = cv2.imread(str(JPG)); rng = np.random.default_rng(0)
 det = detectors.build_detector('scrfd_10g', WD); det.max_side = detectors.MAX_SIDE_REAL
@@ -66,12 +69,18 @@ if LOGS and Path(LOGS).exists():
 else:
     c = study.run_shard(man, B / 'images', OUTD, 'chokepoint_test', ['real_s2'], {'scrfd_10g': det}, M, ('P1', 'P3_gfpgan', 'P3e_gfpgan'), gt=GT); assert not c['errors'], c
     shutil.copytree(OUTD / 'chokepoint_test', OUTD / 'chokepoint_test_grv')
+    c = study.run_shard(man, B / 'images', OUTD, 'chokepoint_test_x8', ['real_down8_s4'], {'scrfd_10g': det}, M, ('P1', 'P3_gfpgan', 'P3e_gfpgan'), gt=GT); assert not c['errors'], c
     if LOGS: shutil.copytree(OUTD, LOGS)
 M.clear(); __import__('gc').collect()
 L = study.read_condition(OUTD, 'chokepoint_test', 'real_s2'); ids = sorted(L); print('logs made for', len(ids), 'frames')
 mg = {i: G.merge(L[i], L[i], None, 'real_s2', GV) for i in ids}
 hal = G.hallucination(mg | {i: {**mg[i], 'cands_grv': L[i]['cands']} for i in ids}, GT, ids, 'real_s2', ('P3_gfpgan', 'GRV_gfpgan'), lambda k: G.tau_of(k, T1, {}, GV), T1)
-h = G.h_table({k: v for k, v in hal.items() if k[3] == 'scrfd_10g'}, S.resample_weights(len(ids), 20)).assign(data='ChokePoint s2'); print(h[['arm', 'H', 'n_bg']])
+h = G.h_table({k: v for k, v in hal.items() if k[3] == 'scrfd_10g'}, S.resample_weights(len(ids), 20)).assign(data='ChokePoint s2')
+L8 = study.read_condition(OUTD, 'chokepoint_test_x8', 'real_down8_s4'); m8 = {i: G.merge(L8[i], L8[i], None, 'real_down8_s4', GV) for i in ids}
+T8 = X.spots(m8, L8, GT, 'real_down8_s4', T1['scrfd_10g'], GV['GRV|gfpgan|scrfd_10g']['tau'])
+hal = G.hallucination(m8 | {i: {**m8[i], 'cands_grv': L8[i]['cands']} for i in ids}, GT, ids, 'real_down8_s4', ('P3_gfpgan', 'GRV_gfpgan'), lambda k: G.tau_of(k, T1, {}, GV), T1)
+h = pd.concat([h, G.h_table({k: v for k, v in hal.items() if k[3] == 'scrfd_10g'}, S.resample_weights(len(ids), 20)).assign(data='ChokePoint x8')], ignore_index=True)
+print(h[['data', 'arm', 'H', 'n_bg']], '| failures of GRV at 8x in these frames:', int(T8.invented_grv.sum()))
 HF = ROOT / 'outputs/analysis_v1/final/real_hallucination.csv'; HF.parent.mkdir(parents=True); h.to_csv(HF, index=False)
 
 torch.cuda.is_available = lambda: True
@@ -100,7 +109,7 @@ except AssertionError as e:
 HF.write_text(keep)
 run()
 out = ROOT / 'outputs/paper_v1/17b'
-assert UN == [1] and {p.name for p in out.glob('*.pdf')} >= {'fig_examples.pdf', 'fig_face.pdf'} and list(out.glob('fig_frame_*.pdf')), list(out.iterdir())
+assert UN == [1] and {p.name for p in out.glob('*.pdf')} >= {'fig_examples.pdf', 'fig_face.pdf', 'fig_methods.pdf', 'fig_damage_examples.pdf', 'fig_walkthrough.pdf'} and not (out / 'fig_failures.pdf').exists() and list(out.glob('fig_frame_*.pdf')), list(out.iterdir())
 print(pd.read_csv(out / 'examples.csv').iloc[:, :12].to_string())
 # an example that the new run does not confirm is skipped and listed
 _sd, first = X.same_decision, []
@@ -110,6 +119,17 @@ def sd(r, *a):
         first.append(r.image_id); ok = False
     return ok, info
 X.same_decision = sd
-run(3); e = pd.DataFrame(LAST['LOGROWS']); e = e[e.figure == 'fig_examples']
+# GRV makes no error at 8x in these few frames, so the failure picture is tested with two planted rows: one that the "new run" confirms and one it does not
+assert not T8.invented_grv.any()
+_of, _gs, seen = X.order_failures, X.grv_score, []
+X.order_failures = lambda t, k=4: t.sort_values('score_after', ascending=False).drop_duplicates('image_id').head(2).reset_index(drop=True)
+def gs(row, m):
+    seen.append(row.image_id)
+    return (0.77, [row.x1, row.y1, row.x2, row.y2]) if len(seen) == 1 else _gs(row, m)
+X.grv_score = gs
+run(5)
+f = pd.DataFrame(LAST['LOGROWS']); f = f[f.figure == 'fig_failures']
+assert f.used.tolist() == [True, False] and (ROOT / 'outputs/paper_v1/17b/fig_failures.pdf').exists()
+e = pd.DataFrame(LAST['LOGROWS']); e = e[e.figure == 'fig_examples']
 assert not e.used.iloc[0] and e.image_id.iloc[0] == first[0] and e.used.iloc[1:].any(), e
 print('DRY RUN 17b OK')

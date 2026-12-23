@@ -75,8 +75,9 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
 5. **People in the images.** WIDER FACE, DARK FACE and ChokePoint show real,
    identifiable people. We do no recognition and no identity analysis and keep
    figures to the minimum needed. (Updated 23 Dec 2026: enlarged cut-outs come from
-   ChokePoint only. They show background spots, plus at most one real face in
-   `fig_face`, which is optional and used only if the supervisor agrees.)
+   ChokePoint only. They show background spots, plus at most one real person, the
+   same in `fig_face` and `fig_damage_examples`; both are optional and used only if
+   the supervisor agrees.)
 
 ## Vendored code (`src/frcd/vendor/`)
 

@@ -5008,32 +5008,35 @@ if AUTO_DISCONNECT:
 
 NB["17a_paper_figures.ipynb"] = [
     md("""
-# 17a — Paper figures, tables and numbers (DECISIONS 10.12)
+# 17a — The paper set: figures, flowcharts, tables, equations, algorithm, numbers (DECISIONS 10.12 - 10.14)
 
-Makes every figure and table of the paper, and a file with every number the text will quote, from the finished result tables on
-your Drive. **Nothing is re-scored and no result can change here.** It stops if a number differs from the checked ones.
+Makes everything the paper shows except the example pictures (those are in 17b), from the finished results on your Drive.
+- **No new experiment and no GPU.** It stops if a published number differs from the checked one.
+- It also corrects one thing in our statistics: the ChokePoint intervals are computed again by resampling whole **person walks** (DECISIONS 10.13).
 
-**How to run:** Runtime → Change runtime type → **CPU** (no GPU needed, **0 GPU units**) → **Run all** → allow Drive.
-About **3-5 minutes**. At the end you see all figures. Send Claude a screenshot of the **STATUS** block.
+**How to run:** Runtime → Change runtime type → **CPU** (**0 GPU units**) → **Run all** → allow Drive. About **10-20 minutes**; you can leave the
+tab open and do something else. If it stops, press **Run all** again. At the end take a screenshot of the **STATUS** block.
 """),
     BOOT,
     code(r'''
-# Read the result tables and check them (about 1 minute)
+# 1. Read the result tables and check them (about 1 minute)
 !pip install -q -e . --no-deps
-import json, shutil, subprocess, warnings
+import json, shutil, subprocess, time, traceback, warnings, zipfile
 from pathlib import Path
 import matplotlib; matplotlib.use('Agg')
 import numpy as np, pandas as pd
 from IPython.display import Image, Markdown, display
-from frcd import colab, paperfigs as P
+from frcd import analysis as A, chokepoint as cp, colab, datasets, grvanalysis as G, paperfigs as P, paperlogs as L, paperset as PS, seeds, wider_official
 warnings.filterwarnings('ignore', category=FutureWarning)
+T0 = time.time()
 dirs = colab.drive_dirs()
 COMMIT = subprocess.run(['git', 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
-D, SRC = P.load(dirs['outputs'] / 'analysis_v1')
-print(f'{len(D)} result tables read, matplotlib {matplotlib.__version__}, pandas {pd.__version__}')
+CTX, SRC = PS.context(dirs['outputs'], 'configs/frozen')
+D = CTX['D']
+print(f'{len(SRC)} result files read, matplotlib {matplotlib.__version__}, pandas {pd.__version__}')
 for c in P.checks(D):
     print('check passed:', c)
-N = P.numbers(D)
+N = PS.numbers(CTX)
 REF = json.loads(Path('configs/paper_numbers_v1.json').read_text())
 worst = P.compare_numbers(N, REF['numbers'])
 changed = [r.file for r in SRC.itertuples() if REF['sources'].get(r.table) != r.sha256]
@@ -5041,9 +5044,91 @@ print(f'check passed: all {len(N.rows)} quoted numbers equal the checked values 
 print('source files identical to the tested ones:', 'yes, all' if not changed else f'no: {changed} (numbers are equal, so this is only a note)')
 '''),
     code(r'''
-# Make the figures and tables, save them on Drive (about 1 minute)
+# 2. Read the detection logs (about 5-15 minutes, mostly reading from Drive). A part that fails does not stop the others.
+OUTD = dirs['outputs'] / 'study_v1'
+TAUS = json.load(open('configs/frozen/operating_thresholds_v1.json'))['taus']
+TAUS_E2 = json.load(open('configs/frozen/operating_thresholds_e2_v1.json'))['taus']
+MODELS = json.load(open('configs/frozen/grv_v1.json'))['models']
+tau = lambda key: G.tau_of(key, TAUS, TAUS_E2, MODELS)
+FAILED, CHANGED, GTS = {}, [], {}
+
+def part(name, fn):
+    t = time.time()
+    try:
+        fn(); print(f'--- {name}: done in {(time.time() - t) / 60:.1f} min')
+    except Exception as e:
+        FAILED[name] = f'{type(e).__name__}: {e}'
+        traceback.print_exc(); print(f'--- {name}: FAILED, the rest goes on')
+
+def chokepoint():
+    fin = Path('/content/final_v1_labels')
+    with zipfile.ZipFile(dirs['outputs'] / 'chokepoint_annot' / 'final_v1' / 'labels_final_v1.zip') as z:
+        z.extractall(fin)
+    gt = pd.read_csv(dirs['outputs'] / 'chokepoint_annot' / 'final_v1' / 'gt_final_v1.csv')
+    GT = {r['image_id']: (r['boxes'], r['ignore']) for r in cp.load_reviewed(fin, gt)}
+    ids = sorted(gt[gt.split == 'test'].image.str[:-4]); assert len(ids) == 503
+    GTS['choke'] = (GT, ids)
+    lab = L.clusters(gt, ids); W = L.cluster_weights(lab)
+    print(f'{len(ids)} frames in {lab.max() + 1} groups ({gt[gt.split == "test"]["pass"].nunique()} person walks, the rest without a person)')
+    walk, tools, runs = {}, [], []
+    tau_runs = json.loads((dirs['outputs'] / 'analysis_v1' / 'final' / 'seeds_thresholds.json').read_text())['taus']
+    for name, cond, tags in L.CHOKE:
+        c, h = L.walk_tables(L.merged(OUTD, tags, cond, ids, MODELS), GT, ids, cond, W, tau, TAUS)
+        m, n, w = L.against_16c(c, h, *L.reference(D, name))
+        assert len(m) == 91 and len(n) == 24, (len(m), len(n))
+        CHANGED.extend(f'{name}: {r.arm} - {r.ref}, {r.det}: {r.verdict_frame} -> {r.verdict}' for r in m[m.changed].itertuples())
+        walk[name] = (c, h)
+        k = set(map(tuple, L.TOOLS)); tools.append(c[[(a, b) in k for a, b in zip(c.ref, c.arm)]].assign(where=name))
+        pre, first = seeds.REAL[name][1:]
+        s = seeds.compare(seeds.load(OUTD, cond, pre, first, {3: 'chokepoint_test_e2s3'}, ids), GT, ids, cond, W, tau_runs)
+        q = s.merge(D['seeds_real'][D['seeds_real'].data == name], on='pipeline', suffixes=('', '_frame'), validate='1:1')
+        assert len(q) == 3 and (q.ap50 - q.ap50_frame).abs().max() < 1e-9, 'training runs: point values differ from 18e'
+        q = q[q['diff'].notna()]
+        CHANGED.extend(f'{name}: {r.pipeline}: {r.verdict_frame} -> {r.verdict}' for r in q[q.verdict != q.verdict_frame].itertuples())
+        runs.append(s.assign(data=name))
+        print(f'{name}: {len(m)} differences and {len(n)} rates, point values equal 16c (largest difference {w:.1e}), verdicts that change: {int(m.changed.sum())}')
+    CTX.update(walk=walk, walk_seeds=pd.concat(runs, ignore_index=True)); CTX['real_tools'] += tools
+
+def labels():
+    base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_val')
+    r = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_val_bbx_gt.txt')
+    datasets.apply_wider_keep(r, wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt')), 'hard')
+    sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv'); ids = sorted(sub[sub.split == 'test'].image_id)
+    GTS['A'] = ({x['image_id']: (x['boxes'], x['ignore']) for x in r}, ids)
+    sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'darkface_subset_v1.csv'); ids = sorted(sub[sub.split == 'test'].image_id)
+    GTS['dark'] = (L.darkface_gt(dirs['datasets'] / 'dark_face' / 'DarkFace_Train.zip', ids), ids)
+    n = {k: int(sum((~np.asarray(GTS[k][0][i][1], bool)).sum() for i in GTS[k][1])) for k in ('A', 'dark')}
+    assert (n, len(GTS['A'][1]), len(GTS['dark'][1])) == ({'A': 3919, 'dark': 3901}, 600, 452), n
+    print('labels:', n, 'scored faces')
+
+def curves():
+    t = {(a, d): (MODELS[f'GRV|gfpgan|{d}']['tau'] if a.startswith('GRV') else TAUS[d]) for a in L.CURVES for d in P.DETS}
+    a_, r_ = D['testA_metrics'], D['real_metrics']
+    out = {}
+    for name, k, m, g, cond, tab in (('Test-A, 4$\\times$ combined', 'A', 'wider_test', 'wider_test_grv', 's4_compound', a_[a_.cond == 's4_compound']),
+                                     ('DARK FACE', 'dark', 'darkface_test', 'darkface_test_grv', 'real_lowlight_s2', r_[r_.data == 'DARK FACE'])):
+        out[name], w = L.curves(L.curve_records(OUTD, m, g, cond, GTS[k][1], GTS[k][0], MODELS), tab, t)
+        print(f'{cond}: curves equal the table of 16c (largest difference {w:.1e})')
+    CTX['pr'] = out
+
+def face_heights():
+    x = '$\\times$'
+    CTX['heights'] = {f'Test-A, 2{x}': L.heights_of(*GTS['A'], 2), f'Test-A, 4{x}': L.heights_of(*GTS['A'], 4), 'DARK FACE': L.heights_of(*GTS['dark']),
+                      'ChokePoint, original': L.heights_of(*GTS['choke']), f'ChokePoint, 4{x}': L.heights_of(*GTS['choke'], 4), f'ChokePoint, 8{x}': L.heights_of(*GTS['choke'], 8)}
+
+part('ChokePoint intervals over person walks', chokepoint)
+part('labels of test-A and DARK FACE', labels)
+part('precision-recall curves', curves)
+part('face heights', face_heights)
+if 'walk' in CTX:
+    PS.walk_numbers(N, CTX)
+    print('\nVerdicts that change with walk-level intervals:', CHANGED or 'none')
+'''),
+    code(r'''
+# 3. Make everything and save it on Drive (about 2 minutes)
 LOCAL = Path('/content/paper_17a'); shutil.rmtree(LOCAL, ignore_errors=True)
-PNG = P.write_all(D, SRC, N, LOCAL, COMMIT)
+PNG, LEFT_OUT = PS.write_all(CTX, SRC, N, LOCAL, COMMIT)
+(LOCAL / 'values' / 'walk_level_verdict_changes.txt').write_text('\n'.join(CHANGED) if CHANGED else ('none' if 'walk' in CTX else 'not computed'))
 OUT = dirs['outputs'] / 'paper_v1' / '17a'
 shutil.copytree(LOCAL, OUT, dirs_exist_ok=True)
 shutil.make_archive('/content/paper_17a', 'zip', LOCAL)
@@ -5054,25 +5139,37 @@ assert not bad, f'not copied to Drive correctly: {bad}'
 print(f'{len(files)} files saved in {OUT}')
 '''),
     code(r'''
-# Look at the figures
-for n, (_, kind, cap) in P.FIGURES.items():
-    display(Markdown(f'**{n}** ({"main paper" if kind == "main" else "extra: longer version / appendix"}): {cap}'))
-    display(Image(str(PNG[n]), width=560 if n in ('fig_invented', 'fig_flip', 'figx_replication') else 1000))
+# 4. Look at the figures
+for n in PNG:
+    _, kind, width, cap, _ = PS.FIGURES[n]
+    display(Markdown(f'**{n}** ({"main paper" if kind == "main" else "longer version / appendix"}): {cap}'))
+    display(Image(str(PNG[n]), width=1000 if width == 'wide' else 560))
 '''),
     code(r'''
-# Look at the tables (the .tex files hold the same numbers) and the first quoted numbers
-for n, (_, kind, _) in P.TABLES.items():
-    display(Markdown(f'**{n}** ({"main paper" if kind == "main" else "extra"})'))
-    display(P.preview((LOCAL / 'tables' / f'{n}.tex').read_text()))
-display(N.table().head(20))
+# 5. Look at the tables (the .tex files hold the same numbers)
+for f in sorted((LOCAL / 'tables').glob('*.tex')):
+    display(Markdown(f'**{f.stem}** ({"main paper" if PS.TABLES[f.stem][1] == "main" else "longer version / appendix"}): {PS.TABLES[f.stem][3]}'))
+    display(P.preview(f.read_text()))
 '''),
     code(r'''
 # STATUS
-print('=' * 70)
-print(f'STATUS: 17a FINISHED | {len(P.FIGURES)} figures, {len(P.TABLES)} tables, {len(N.rows)} numbers | code {COMMIT}')
+print('=' * 78)
+print(f'STATUS: 17a {"FINISHED" if not FAILED else "NOT COMPLETE"} | {len(PNG)} of {len(PS.FIGURES)} figures, {len(list((LOCAL / "tables").glob("*.tex")))} of {len(PS.TABLES)} tables, '
+      f'equations, algorithm, {len(N.rows)} numbers | {(time.time() - T0) / 60:.0f} min | code {COMMIT}')
 print('checks: G1-G5 recounted, 16c = 18e, all quoted numbers equal the checked values')
+for k, v in FAILED.items():
+    print(f'FAILED PART: {k}: {v}')
+if LEFT_OUT:
+    print('left out:', LEFT_OUT)
+if 'walk' in CTX:
+    print('ChokePoint, person-walk intervals: point values equal 16c; verdicts that change:', len(CHANGED))
+    for c in CHANGED:
+        print('   ', c)
+    for n, (c, h) in CTX['walk'].items():
+        q = [P.one(c, det='scrfd_10g', ref=r, arm=a) for r, a in (('P1', 'P3_gfpgan'), ('P1s', 'GRV_gfpgan'))]
+        print(f'    {n}, SCRFD + GFPGAN against bicubic (AP50 points): ' + ', '.join(f'{w} {100 * x["diff"]:+.1f} [{100 * x.lo:.1f}, {100 * x.hi:.1f}]' for w, x in zip(('restore all', 'GRV'), q)))
 print('Drive folder: outputs/paper_v1/17a  |  zip for Overleaf: outputs/paper_v1/paper_17a.zip')
-print('=' * 70)
+print('=' * 78)
 from google.colab import drive
 drive.flush_and_unmount()   # finish writing every file to Drive
 '''),
@@ -5080,13 +5177,14 @@ drive.flush_and_unmount()   # finish writing every file to Drive
 
 NB["17b_example_pictures.ipynb"] = [
     md("""
-# 17b — Example pictures: real and invented faces (DECISIONS 10.12)
+# 17b — Example pictures: real and invented faces (DECISIONS 10.12, 10.14)
 
-Makes the example pictures of the paper from **ChokePoint** frames: spots that GFPGAN turned into a "face", whole frames with
-all three pipelines, and one real face enlarged in different ways. The examples are chosen by fixed rules from the logs, not by hand.
+Makes the example pictures of the paper from **ChokePoint** frames: spots that GFPGAN turned into a "face", the same spots after every
+enlarging method, whole frames with all three pipelines, GRV step by step, the 14 damage types, one real face enlarged in different
+ways, and the cases where GRV still fails. The examples are chosen by fixed rules from the logs, not by hand.
 
-**How to run:** Runtime → Change runtime type → **T4 GPU** (free) → **Run all** → allow Drive. About **15-20 minutes**, most of it
-set-up. If it stops, press **Run all** again. Send Claude screenshots of the pictures and the **STATUS** block.
+**How to run:** Runtime → Change runtime type → **T4 GPU** (free) → **Run all** → allow Drive. About **20-25 minutes**, most of it
+set-up. If it stops, press **Run all** again. Take screenshots of the pictures and the **STATUS** block.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -5128,7 +5226,7 @@ assert detectors.sha256_file(E3 / FZ['weights']) == FZ['sha256'], 'gate weights 
 GATE = gate.Gate(torch.load(E3 / FZ['weights'], map_location='cpu', weights_only=False), FZ['threshold'], device='cuda')
 det = detectors.build_detector(DET, dirs['weights'], use_gpu=True)
 det.max_side = detectors.MAX_SIDE_REAL
-MODELS = {'esr4': restore.RealESRGAN(4, dirs['weights']), 'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
+MODELS = {'esr2': restore.RealESRGAN(2, dirs['weights']), 'esr4': restore.RealESRGAN(4, dirs['weights']), 'gfpgan': restore.FaceRestorer('gfpgan', dirs['weights']),
           'codeformer': restore.FaceRestorer('codeformer', dirs['weights']), 'e3_gates': {DET: GATE}}
 print(f'ready: {len(IDS)} test frames, detector {DET}, threshold {TAU:.4f}, GRV threshold {TAU_G:.4f}')
 '''),
@@ -5181,7 +5279,7 @@ for cam, g in EX.groupby('camera'):
                               'before': o['images']['P1'], 'after': o['images'][f'P3_{RS}|{DET}'], 'image_id': r.image_id, **info})
                 got += 1
                 break
-assert len(ITEMS) == 4, f'only {len(ITEMS)} of 4 examples: send Claude a screenshot'
+assert len(ITEMS) == 4, f'only {len(ITEMS)} of 4 examples: take a screenshot'
 
 FRAMES = {}
 for cam, g in FR.groupby('camera'):
@@ -5196,7 +5294,7 @@ for cam, g in FR.groupby('camera'):
             FRAMES[cam] = fig
             break
         plt.close(fig)
-assert set(FRAMES) == set(FR.camera), f'whole-frame pictures missing: {set(FR.camera) - set(FRAMES)}: send Claude a screenshot'
+assert set(FRAMES) == set(FR.camera), f'whole-frame pictures missing: {set(FR.camera) - set(FRAMES)}: take a screenshot'
 print('check 2 passed: the new pictures show the same decisions as the logs')
 
 r = FA.iloc[0]
@@ -5204,27 +5302,89 @@ img8 = cv2.imread(str(PKG / 'images' / FILE[r.image_id]))
 o8, rec8 = X.rerun(img8, 'real_down8_s4', r.image_id, det, MODELS, GT[r.image_id], ('P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5'))
 FACE, sc8 = X.fig_face(img8, o8, rec8, GT[r.image_id], TAU)
 LOGROWS.append({'figure': 'fig_face', 'image_id': r.image_id, 'used': True, 'new_counts': str({k: round(v, 3) for k, v in sc8.items()})})
+del o8
+'''),
+    code(r'''
+# More pictures (rules iv - vii of DECISIONS 10.14; about 2-4 minutes)
+MORE, CAP2 = {}, {}
+# (iv) the 14 damage types on the frame of fig_face
+MORE['fig_damage_examples'] = X.fig_damage_grid(img8, r.image_id, GT[r.image_id])
+CAP2['fig_damage_examples'] = 'The 14 synthetic conditions on one frame, as the pipelines receive them (enlarged without smoothing). Same person as fig_face. OPTIONAL: shows a person, use only if Sir agrees. '
+LOGROWS.append({'figure': 'fig_damage_examples', 'image_id': r.image_id, 'used': True})
+
+# (v) GRV step by step on the whole-frame example of camera C1
+w = [x for x in LOGROWS if x['figure'] == 'fig_frame_C1' and x['used']][0]['image_id']
+img, o, rec, m = again(w)
+MORE['fig_walkthrough'], n = X.fig_walkthrough(img, o, rec, m, GT[w], COND, FZ['threshold'], TAU, TAU_G)
+CAP2['fig_walkthrough'] = (f'GRV on one real CCTV frame (SCRFD, GFPGAN). (a) All {n["candidates"]} candidates; blue: accepted by the gate (probability from {FZ["threshold"]:.2f}), dashed: rejected. (b) Only the accepted ones are restored. '
+                           f'(c) Detections after restoring that at least one score would report; green: reported (new score from {TAU_G:.2f}), dashed: removed by the verify step. Same frame as fig_frame_C1. ')
+LOGROWS.append({'figure': 'fig_walkthrough', 'image_id': w, 'used': True, 'new_counts': str(n)})
+
+# (vi) the spots of fig_examples after every enlarging method
+METH = []
+for it in ITEMS:
+    img = cv2.imread(str(PKG / 'images' / FILE[it['image_id']]))
+    o, rec = X.rerun(img, COND, it['image_id'], det, MODELS, GT[it['image_id']], ('P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', f'P3e_{RS}'))
+    dd = X.rerun_merged(rec, COND, GV)['dets']
+    sc = {a: float(X.A.best_score(np.array([it['box']]), X.A.arr(dd[f'{a}|{DET}']))[0]) for a, _ in X.METHODS}
+    key = {'P1': 'P1', 'P2': 'P2', 'P3_gfpgan': f'P3_gfpgan|{DET}', 'P3_codeformer_0.5': f'P3_codeformer_0.5|{DET}', f'GRV_{RS}': f'P3e_{RS}|{DET}'}
+    METH.append({'patches': {a: X.patch(o['images'][key[a]], it['frame_hw'], it['region']) for a, _ in X.METHODS}, 'scores': sc,
+                 'taus': {a: TAU_G if a.startswith('GRV') else TAU for a, _ in X.METHODS}})
+    LOGROWS.append({'figure': 'fig_methods', 'camera': X.camera(it['image_id']), 'image_id': it['image_id'], 'used': True, 'new_counts': str({k: round(v, 3) for k, v in sc.items()})})
+MORE['fig_methods'] = X.fig_methods(METH)
+CAP2['fig_methods'] = f'The four background spots of fig_examples after every enlarging method, with the SCRFD score at that place. Orange frame: reported as a face (score from {TAU:.2f}; GRV: from {TAU_G:.2f}). The spots were chosen because GFPGAN invents a face there, so this figure does not compare how often each method does it. '
+
+# (vii) where GRV still invents a face: 8x smaller frames. First: the rate must equal 16c's again.
+COND8 = 'real_down8_s4'
+L8 = study.read_condition(OUTD, 'chokepoint_test_x8', COND8)
+assert not [i for i in IDS if i not in L8], 'x8 log incomplete'
+M8 = {i: G.merge(L8[i], L8[i], None, COND8, GV) for i in IDS}
+S8 = X.spots(M8, L8, GT, COND8, TAU, TAU_G)
+ref8 = pd.read_csv(dirs['outputs'] / 'analysis_v1' / 'final' / 'real_hallucination.csv')
+ref8 = ref8[(ref8.data == 'ChokePoint x8') & (ref8.det == DET) & (ref8.pre == 'none')].set_index('arm')
+assert len(S8) == ref8.n_bg[f'GRV_{RS}'] and abs(S8.invented_grv.mean() - ref8.H[f'GRV_{RS}']) < 1e-9, '8x rates differ from 16c'
+FAILS = []
+for q in X.order_failures(S8).itertuples():
+    img = cv2.imread(str(PKG / 'images' / FILE[q.image_id]))
+    o, rec = X.rerun(img, COND8, q.image_id, det, MODELS, GT[q.image_id], ('P1', f'P3e_{RS}'))
+    sg, bx = X.grv_score(q, X.rerun_merged(rec, COND8, GV))
+    ok = sg >= TAU_G
+    LOGROWS.append({'figure': 'fig_failures', 'camera': q.camera, 'image_id': q.image_id, 'used': ok, 'log_before': q.score_before, 'log_gate_p': q.gate_p, 'log_grv': q.score_grv, 'new_grv': sg})
+    if ok:
+        rg = X.square_region((q.x1, q.y1, q.x2, q.y2), img.shape[:2], 2.4)
+        FAILS.append({'region': rg, 'before': X.patch(o['images']['P1'], img.shape[:2], rg), 'after': X.patch(o['images'][f'P3e_{RS}|{DET}'], img.shape[:2], rg),
+                      'box': bx, 'before_score': q.score_before, 'score': sg, 'gate_p': q.gate_p})
+if FAILS:
+    MORE['fig_failures'] = X.fig_failures(FAILS)
+    CAP2['fig_failures'] = (f'Failures of GRV at 8x lower resolution: background spots that it reports as a face ({int(S8.invented_grv.sum())} of {len(S8)} spots in {len(IDS)} frames; shown: {len(FAILS)}). '
+                            f'Gate probabilities below {FZ["threshold"]:.2f} mean that this spot itself was not restored. ')
+LOST = {'original size': X.lost_faces(MERGED, {i: GT[i] for i in IDS}, TAU, TAU_G), '8x smaller': X.lost_faces(M8, {i: GT[i] for i in IDS}, TAU, TAU_G)}
+print('check 3 passed: 8x rates equal 16c')
+for k, v in LOST.items():
+    print(f'real faces, {k}: {v["faces"]} labelled, bicubic reports {v["bicubic"]}, GRV {v["grv"]} (only bicubic: {v["only_bicubic"]}, only GRV: {v["only_grv"]})')
 '''),
     code(r'''
 # Save and show
 LOCAL = Path('/content/paper_17b'); shutil.rmtree(LOCAL, ignore_errors=True); LOCAL.mkdir()
-FIGS = {'fig_examples': X.fig_invented_examples(ITEMS), **{f'fig_frame_{c}': f for c, f in FRAMES.items()}, 'fig_face': FACE}
+FIGS = {'fig_examples': X.fig_invented_examples(ITEMS), **{f'fig_frame_{c}': f for c, f in FRAMES.items()}, 'fig_face': FACE, **MORE}
 CAP = {'fig_examples': f'Background spots in real CCTV frames before and after restoring every candidate (SCRFD, GFPGAN). Numbers: detector score, a face is reported from {TAU:.2f}; gate = probability of a real face, below {FZ["threshold"]:.2f} '
                        f'GRV does not restore. The two most frequent spots of each camera, median-score frame. Over all {len(IDS)} frames restoring everything turned {n_inv} of {n_bg} such spots into a detected face, GRV {n_grv}. ',
        'fig_face': 'One real face at 8x lower resolution, enlarged in different ways, with the SCRFD score (frame with the median face height). OPTIONAL: shows a person, use only if Sir agrees. '}
 for c in FRAMES:
     how = [x['inset'] for x in LOGROWS if x['figure'] == f'fig_frame_{c}' and x['used']][0]
     CAP[f'fig_frame_{c}'] = f'One real CCTV frame, all detections above the operating threshold (SCRFD, GFPGAN). GRV on the enlarged spot: {how}. The inset enlarges the same place in all three. Chosen as the frame with the most invented faces for this camera. '
+CAP.update(CAP2)
 for n, f in FIGS.items():
     f.savefig(LOCAL / f'{n}.pdf', dpi=400, metadata={'CreationDate': None}); f.savefig(LOCAL / f'{n}.png', dpi=300); plt.close(f)
 (LOCAL / 'CAPTIONS.json').write_text(json.dumps({'commit': COMMIT, 'gpu': torch.cuda.get_device_name(0), 'torch': torch.__version__, 'captions': {k: v + X.CREDIT for k, v in CAP.items()}}, indent=1))
 pd.DataFrame(LOGROWS).to_csv(LOCAL / 'examples.csv', index=False)
+(LOCAL / 'real_faces_missed.json').write_text(json.dumps(LOST, indent=1))
 OUT = dirs['outputs'] / 'paper_v1' / '17b'
 shutil.copytree(LOCAL, OUT, dirs_exist_ok=True)
 shutil.make_archive('/content/paper_17b', 'zip', LOCAL); shutil.copy('/content/paper_17b.zip', OUT.parent / 'paper_17b.zip')
 assert all((OUT / p.name).stat().st_size == p.stat().st_size for p in LOCAL.iterdir()), 'not copied to Drive correctly'
 for n in FIGS:
-    display(Markdown(f'**{n}**: {CAP[n]}{X.CREDIT}')); display(Image(str(LOCAL / f'{n}.png'), width=620 if n == 'fig_examples' else 1000))
+    display(Markdown(f'**{n}**: {CAP[n]}{X.CREDIT}')); display(Image(str(LOCAL / f'{n}.png'), width=560 if n in ('fig_examples', 'fig_methods', 'fig_failures') else 1000))
 display(pd.DataFrame(LOGROWS)[['figure', 'camera', 'image_id', 'used']])
 '''),
     code(r'''
@@ -5233,6 +5393,9 @@ u = pd.DataFrame(LOGROWS)
 print('=' * 70)
 print(f'STATUS: 17b FINISHED | {len(FIGS)} pictures | examples skipped because the new run differed: {int((~u.used).sum())} | code {COMMIT}')
 print(f'invented faces over all frames: restore-all {n_inv}/{n_bg}, GRV {n_grv}/{n_bg} (equal to 16c)')
+print('real faces reported (bicubic / GRV / labelled):', '; '.join(f'{k} {v["bicubic"]} / {v["grv"]} / {v["faces"]}' for k, v in LOST.items()))
+if 'fig_failures' not in FIGS:
+    print('NOTE: fig_failures was left out: the new run did not repeat any of the logged failures')
 print('Drive folder: outputs/paper_v1/17b  |  zip for Overleaf: outputs/paper_v1/paper_17b.zip')
 print('=' * 70)
 from google.colab import drive, runtime

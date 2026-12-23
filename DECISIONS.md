@@ -958,6 +958,16 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   method (bicubic, Real-ESRGAN, GFPGAN, CodeFormer) with the detector score; (vii) failures: the face-free spots that GRV still
   turns into a face at 8x (`real_down8_s4`, all of them up to four, highest score first). Real faces that GRV misses are given as counts, not as
   pictures, to keep the one-enlarged-person limit.
+- *Notes from the build (23 Dec, after the rules above; all descriptive).* (a) The same comparison is also made on real images: ChokePoint with
+  walk-level intervals (GRV - P4, GRV - P2) and DARK FACE (GRV - P2 only, P4 is incomplete there). (b) The overview figure shows the mean change
+  over the 14 test-A conditions with a 95% CI: the saved bootstrap values are averaged per resample (all conditions use the same 600 images and the
+  same resamples). It is shown for all 14 conditions and for the 12 without low light, because the low-light gain of Real-ESRGAN decides much of the
+  mean of P2 and P4. (c) Results: test-A, GRV against the tools: better in 21, worse in 35, no practical difference in 28 of 84 cells; against
+  Real-ESRGAN 38 / 30 / 16. DARK FACE, GRV (GFPGAN) minus Real-ESRGAN: +3.7 / +4.0 / +4.7 points (better in 3 of 3); GRV (CodeFormer): no
+  practical difference in 3 of 3. ChokePoint 8x, GRV (GFPGAN) minus the GFPGAN tool: +3.5 [1.6, 5.4] / +1.9 [0.1, 3.6] / +4.4 [2.6, 6.3] points
+  (better / no practical difference / better).
+  So the tools are ahead on synthetic damage, GRV with GFPGAN is ahead of whole-image Real-ESRGAN on these real images, and neither beats bicubic
+  there. (d) The picture of rule (vi) also shows GRV on the same spots; by rule (i) GRV does not report them, so it is an illustration only.
 
 ## 11. Change log
 

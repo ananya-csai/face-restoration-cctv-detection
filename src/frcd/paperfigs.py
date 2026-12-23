@@ -1,4 +1,5 @@
-"""Paper figures, tables and quoted numbers (notebook 17a), made only from the finished result tables on Drive.
+"""Result figures, tables and quoted numbers of the paper (notebook 17a), made only from the finished result tables on Drive.
+The list of all items is in `paperset`; diagrams are in `paperdiagrams`, more plots in `paperplots`, log work in `paperlogs`.
 
 Nothing is re-scored here. Inputs: `outputs/analysis_v1/final` (notebooks 16c, 16d, 18e),
 `outputs/analysis_v1/quality` (15) and `outputs/analysis_v1/test` (16b, DifFace only).
@@ -582,14 +583,15 @@ def _ci(r):
 
 def tab_main(D: dict) -> str:
     """AP50 of every pipeline on test-A, test-B and DARK FACE. Bold = best plug-in pipeline per column
-    (oracle and fine-tuned detectors excluded)."""
+    (oracle and fine-tuned detectors excluded). The official tools were run on test-A only (DECISIONS 10.14)."""
     A_, B_, R = D["testA_metrics"], D["testB_metrics"], D["real_metrics"]
     df = R[R.data == "DARK FACE"].set_index(["arm", "det"]).ap50
 
     def row(arm):
         v = [100 * mean_ap(m, arm, d) if len(m[(m.arm == arm) & (m.det == d)]) else np.nan for m in (A_, B_) for d in DETS]
         return v + [100 * df.get((arm, d), np.nan) for d in DETS]
-    plug = [("P0", "No upscaling"), ("P1", "Bicubic upscaling"), ("P2", "Real-ESRGAN (whole image)"), ("P3_gfpgan", "Restore all, GFPGAN"),
+    plug = [("P0", "No upscaling"), ("P1", "Bicubic upscaling"), ("P2", "Real-ESRGAN (whole image)"), ("P4_gfpgan", "GFPGAN, official tool"),
+            ("P4_codeformer", "CodeFormer, official tool"), ("P3_gfpgan", "Restore all, GFPGAN"),
             ("P3_codeformer_0.5", "Restore all, CodeFormer"), ("GRV_gfpgan", "\\textbf{GRV (ours)}, GFPGAN"), ("GRV_codeformer_0.5", "\\textbf{GRV (ours)}, CodeFormer")]
     other = [("P3o_gfpgan", "Oracle: true faces only, GFPGAN"), ("E2", "Detector fine-tuned, bicubic input")]
     V = {a: row(a) for a, _ in plug + other}
@@ -598,7 +600,7 @@ def tab_main(D: dict) -> str:
            " & \\multicolumn{3}{c}{Test-A (synthetic)} & \\multicolumn{3}{c}{Test-B (synthetic)} & \\multicolumn{3}{c}{DARK FACE (real)} \\\\",
            "\\cmidrule(lr){2-4}\\cmidrule(lr){5-7}\\cmidrule(l){8-10}", "Pipeline & " + " & ".join(["RF", "SC", "YF"] * 3) + " \\\\", "\\midrule"]
     for a, n in plug:
-        if a == "GRV_gfpgan":
+        if a in ("P4_gfpgan", "P3_gfpgan", "GRV_gfpgan"):
             out.append("\\addlinespace[2pt]")
         out.append(n + " & " + " & ".join(_p(v, round(v, 1) == best[j]) for j, v in enumerate(V[a])) + " \\\\")
     out.append("\\midrule")
@@ -674,8 +676,9 @@ def tab_real(D: dict) -> str:
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}"]) + "\n"
 
 
-def tab_invented(D: dict) -> str:
-    """Invented-face rate with 95% CI on real data and the number of background candidates."""
+def tab_invented(D: dict, walk: dict | None = None) -> str:
+    """Invented-face rate with 95% CI on real data and the number of background candidates. walk: ChokePoint rows with walk-level
+    intervals (DECISIONS 10.13); without them the ChokePoint rows show no interval, never the frame-level one."""
     r = D["real_hallucination"]
     out = [NOTE + "\\begin{tabular}{@{}lllccr@{}}", "\\toprule", "Data & Detector & Restorer & Restore all & GRV & Spots \\\\", "\\midrule"]
 
@@ -686,7 +689,10 @@ def tab_invented(D: dict) -> str:
         for i, d in enumerate(dets):
             for j, q in enumerate(RES):
                 a, g = (one(r, data=lab, pre="none", arm=f"{x}_{q}", det=d) for x in ("P3", "GRV"))
-                out.append(f"{n if i + j == 0 else ''} & {DET[d] if j == 0 else ''} & {RES[q]} & {f(a)} & {f(g)} & {int(a.n_bg) if j == 0 else ''} \\\\")
+                if lab in (walk or {}):
+                    a, g = (one(walk[lab][1], pre="none", arm=f"{x}_{q}", det=d) for x in ("P3", "GRV"))
+                t = [f"{100 * x.H:.1f}" if lab.startswith("Choke") and lab not in (walk or {}) else f(x) for x in (a, g)]
+                out.append(f"{n if i + j == 0 else ''} & {DET[d] if j == 0 else ''} & {RES[q]} & {t[0]} & {t[1]} & {int(a.n_bg) if j == 0 else ''} \\\\")
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}"]) + "\n"
 
 
@@ -753,64 +759,3 @@ def preview(tex: str) -> pd.DataFrame:
         rows.append([c.replace("$", "").replace("\\%", "%").replace("--", "-").strip() for c in ln.split("&")])
     w = max(map(len, rows))
     return pd.DataFrame([r + [""] * (w - len(r)) for r in rows]).style.hide(axis="index").hide(axis="columns")
-
-
-# what goes where: name -> (function, main paper or extra, caption notes for the text)
-FIGURES = {
-    "fig_method": (lambda D: fig_method(), "main", "GRV. Only candidates that the gate accepts are restored; every final detection is re-scored."),
-    "fig_conditions": (fig_conditions, "main", "AP50 change against bicubic upscaling, test-A (600 images), GFPGAN. Zero = bicubic. Bars: 95% bootstrap CI."),
-    "fig_invented": (fig_invented, "main", "Invented faces: share of face-free candidate spots, below the detection threshold before restoration, that are detected as a face afterwards. Lower is better. Synthetic: mean of 14 conditions. ChokePoint: SCRFD only, the other detectors have 10 or fewer such spots."),
-    "fig_flip": (fig_flip, "main", "The same change measured on synthetic low light (test-A, 2x) and on real night images (DARK FACE). Bars: 95% bootstrap CI."),
-    "figx_conditions_codeformer": (lambda D: fig_conditions(D, "codeformer_0.5"), "extra", "As fig_conditions, with CodeFormer."),
-    "figx_conditions_testB": (lambda D: fig_conditions(D, "gfpgan", "testB"), "extra", "As fig_conditions, on test-B (400 images)."),
-    "figx_cost": (fig_cost, "extra", "Median time per image (40 test-A images x 14 conditions, NVIDIA L4) against mean AP50 on test-A, GFPGAN."),
-    "figx_size": (fig_size, "extra", "Effect of GRV (GFPGAN) by face height at low resolution, mean over the test-A conditions that have such faces."),
-    "figx_replication": (fig_replication, "extra", "Each of the 84 cells (3 detectors x 2 restorers x 14 conditions): effect on test-A against test-B."),
-}
-TABLES = {
-    "tab_main": (tab_main, "main", "table*"), "tab_ablation": (tab_ablation, "main", "table"), "tab_hypotheses": (tab_hypotheses, "main", "table"),
-    "tab_finetune": (tab_finetune, "main", "table"), "tabx_real": (tab_real, "extra", "table*"), "tabx_invented": (tab_invented, "extra", "table*"),
-    "tabx_quality": (tab_quality, "extra", "table"), "tabx_latency": (tab_latency, "extra", "table"), "tabx_difface": (tab_difface, "extra", "table"),
-    "tabx_conditions_testA": (lambda D: tab_conditions(D, "testA"), "extra", "table*"),
-    "tabx_conditions_testB": (lambda D: tab_conditions(D, "testB"), "extra", "table*"),
-}
-
-
-def test_page() -> str:
-    """A small IEEE-style LaTeX document that shows every table and figure at its real size."""
-    out = ["\\documentclass[conference]{IEEEtran}", "\\usepackage{booktabs,graphicx,xspace,amsmath}", "\\input{numbers}", "\\begin{document}",
-           "\\title{Check page: figures and tables of notebook 17a}\\maketitle",
-           "Numbers test: G1 \\GOneHelpA of 84 on test-A and \\GOneHelpB on test-B; DARK FACE, fine-tuned YOLO5Face \\DfFtYFOne \\DfFtYFOneCI."]
-    for n, (_, kind, env) in TABLES.items():
-        size = "\\scriptsize" if n.startswith("tabx_cond") else "\\footnotesize"
-        out += [f"\\begin{{{env}}}[t]\\centering\\caption{{{n.replace('_', ' ')} ({kind})}}{size}\\setlength{{\\tabcolsep}}{{3.2pt}}", f"\\input{{tables/{n}}}", f"\\end{{{env}}}"]
-    for n, (_, kind, cap) in FIGURES.items():
-        wide = n not in ("fig_invented", "fig_flip", "figx_replication")
-        env = "figure*" if wide else "figure"
-        cap = cap.replace("%", "\\%").replace("_", " ")
-        out += [f"\\begin{{{env}}}[t]\\centering\\includegraphics[width={'\\textwidth' if wide else '\\columnwidth'}]{{figures/{n}.pdf}}\\caption{{{cap} ({n.replace('_', ' ')}, {kind})}}\\end{{{env}}}"]
-    return "\n".join(out + ["\\clearpage\\end{document}"]) + "\n"
-
-
-def write_all(D: dict, src: pd.DataFrame, N: Numbers, out_dir: str | Path, commit: str = "") -> dict:
-    """Writes figures (PDF + 300 dpi PNG), tables, numbers and the source list; returns the figure PNG paths."""
-    import matplotlib.pyplot as plt
-    out = Path(out_dir)
-    (out / "figures").mkdir(parents=True, exist_ok=True); (out / "tables").mkdir(exist_ok=True)
-    style()
-    png = {}
-    for n, (f, kind, cap) in FIGURES.items():
-        fig = f(D)
-        fig.savefig(out / "figures" / f"{n}.pdf", metadata={"CreationDate": None, "Creator": "", "Producer": ""})
-        png[n] = out / "figures" / f"{n}.png"
-        fig.savefig(png[n], dpi=300)
-        plt.close(fig)
-    for n, (f, kind, env) in TABLES.items():
-        (out / "tables" / f"{n}.tex").write_text(f(D))
-    (out / "numbers.tex").write_text(N.tex())
-    N.table().to_csv(out / "numbers.csv", index=False)
-    src.to_csv(out / "SOURCES.csv", index=False)
-    (out / "check_page.tex").write_text(test_page())
-    (out / "CAPTIONS.json").write_text(json.dumps({"commit": commit, "figures": {n: {"use": k, "caption": c} for n, (_, k, c) in FIGURES.items()},
-                                                   "tables": {n: {"use": k, "environment": e} for n, (_, k, e) in TABLES.items()}}, indent=1))
-    return png

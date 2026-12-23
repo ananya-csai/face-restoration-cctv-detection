@@ -40,3 +40,11 @@ def test_face_order_ties_by_name():
 def test_separate_and_corner():
     assert not X.separate((100, 100, 140, 150), (120, 120, 150, 160), (600, 800)) and X.separate((100, 100, 140, 150), (400, 100, 440, 150), (600, 800))
     assert X._corner(np.array([[0, 400, 100, 600.]]), (600, 800), 240)[0] > 400
+
+
+def test_failures_and_lost_faces():
+    t = pd.DataFrame({"image_id": list("abcde"), "score_grv": [.5, .9, .9, .4, .1], "invented_grv": [True, True, True, True, False]})
+    assert X.order_failures(t, 3).image_id.tolist() == ["b", "c", "a"]
+    f = [[0, 0, 10, 10], [50, 50, 60, 60], [80, 80, 90, 90]]
+    m = {"i": {"dets": {f"P1s|{X.DET}": [[0, 0, 10, 10, .9], [50, 50, 60, 60, .2]], f"GRV_{X.RESTORER}|{X.DET}": [[0, 0, 10, 10, .2], [50, 50, 60, 60, .9]]}}}
+    assert X.lost_faces(m, {"i": (np.array(f, float), np.array([False, False, True]))}, .5, .5) == {"faces": 2, "bicubic": 1, "grv": 1, "only_bicubic": 1, "only_grv": 1}

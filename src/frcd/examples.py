@@ -21,7 +21,7 @@ from . import analysis as A
 from . import grvanalysis as G
 from . import study
 from .boxes import iou_matrix
-from .paperfigs import C_ALL, C_ORA, COL1, COL2, GREY, INK, style
+from .paperfigs import C_ALL, C_GRV, C_ORA, COL1, COL2, GREY, INK, style
 from .pipeline import run_image
 
 DET, RESTORER = "scrfd_10g", "gfpgan"
@@ -297,3 +297,164 @@ def fig_face(img: np.ndarray, o: dict, rec: dict, gt, tau: float):
             ax.set_xlabel(f"score {out[arm]:.2f}", fontsize=7, labelpad=2, color=GREY)
     fig.subplots_adjust(left=0.003, right=0.997, top=0.88, bottom=0.12, wspace=0.04)
     return fig, out
+
+
+# ------------------------------------------------------------------ second set of pictures (DECISIONS 10.14, rules iv - vii)
+METHODS = (("P1", "Bicubic"), ("P2", "Real-ESRGAN"), ("P3_gfpgan", "GFPGAN"), ("P3_codeformer_0.5", "CodeFormer"), (f"GRV_{RESTORER}", "GRV (ours)"))
+KINDS = (("none", "no extra damage"), ("blur", "blur"), ("motion", "motion blur"), ("noise", "noise"), ("h264", "H.264"), ("lowlight", "low light"), ("compound", "combined"))
+
+
+def lost_faces(merged: dict, gts: dict, tau: float, tau_grv: float) -> dict:
+    """Labelled faces (ignored ones left out) that bicubic / GRV report at their thresholds, and the ones only one of them reports."""
+    a = b = only_a = only_b = n = 0
+    for i, m in merged.items():
+        x, ig = gts[i]
+        f = np.asarray(x, float).reshape(-1, 4)[~np.asarray(ig, bool)]
+        if len(f):
+            p, g = (A.best_score(f, A.arr(m["dets"][f"{k}|{DET}"])) >= t for k, t in (("P1s", tau), (f"GRV_{RESTORER}", tau_grv)))
+            n += len(f); a += int(p.sum()); b += int(g.sum()); only_a += int((p & ~g).sum()); only_b += int((g & ~p).sum())
+    return {"faces": n, "bicubic": a, "grv": b, "only_bicubic": only_a, "only_grv": only_b}
+
+
+def order_failures(t: pd.DataFrame, k: int = 4) -> pd.DataFrame:
+    """Rule vii: background spots that GRV still turns into a face, highest score first (ties: frame name)."""
+    return t[t.invented_grv].sort_values(["score_grv", "image_id"], ascending=[False, True]).head(k).reset_index(drop=True)
+
+
+def grv_score(row, m: dict) -> tuple[float, list | None]:
+    """GRV's score for the spot of `row` in a new run, and the box that carries it."""
+    b = np.array([[row.x1, row.y1, row.x2, row.y2]])
+    d = A.arr(m["dets"][f"GRV_{RESTORER}|{DET}"])
+    s = float(A.best_score(b, d)[0])
+    v = np.where(iou_matrix(b, d[:, :4])[0] >= 0.5, d[:, 4], -1) if len(d) else np.array([-1.0])
+    return s, (d[int(v.argmax()), :4].tolist() if v.max() >= 0 else None)
+
+
+def fig_damage_grid(img: np.ndarray, iid: str, gt):
+    """Rule iv: the 14 synthetic conditions on one frame (the frame of rule iii), as the pipelines receive them."""
+    import matplotlib.pyplot as plt
+    from .degrade import degrade
+    style()
+    hw = img.shape[:2]
+    reg = square_region(np.asarray(gt[0], float)[0], hw, 1.7)
+    fig, axs = plt.subplots(2, 7, figsize=(COL2, 2 * COL2 * 0.965 / 7 + 0.24))
+    for i, s in enumerate((2, 4)):
+        for j, (k, name) in enumerate(KINDS):
+            lr, _ = degrade(img, f"s{s}_{k}", iid)
+            big = cv2.resize(lr, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+            axs[i, j].imshow(patch(big, hw, reg), interpolation="nearest"); _frame(axs[i, j])
+            if i == 0:
+                axs[i, j].set_title(name, fontsize=7.6, pad=2.5)
+        axs[i, 0].set_ylabel(f"{s}$\\times$ smaller", fontsize=7.6, labelpad=2)
+    f = fig.get_figheight()
+    fig.subplots_adjust(left=0.024, right=0.998, top=1 - 0.17 / f, bottom=0.01, wspace=0.03, hspace=0.03)
+    return fig
+
+
+def fig_methods(items: list):
+    """Rule vi: the spots of rule i after every enlarging method. items: [{'patches': {arm: RGB}, 'scores': {arm: score}, 'taus': {arm: threshold}}]."""
+    import matplotlib.pyplot as plt
+    style()
+    n, m = len(items), len(METHODS)
+    cell = COL1 * 0.945 / n
+    fig, axs = plt.subplots(m, n, figsize=(COL1, m * (cell + 0.135) + 0.02), squeeze=False)
+    for j, it in enumerate(items):
+        for i, (a, name) in enumerate(METHODS):
+            ax = axs[i, j]
+            ax.imshow(it["patches"][a], interpolation="lanczos")
+            face = it["scores"][a] >= it["taus"][a]
+            _frame(ax, C_ALL if face else "#8a8a8a", 1.6 if face else 0.6)
+            s = it["scores"][a]
+            ax.set_xlabel(f"\"face\" {s:.2f}" if face else (f"score \u2264 {A.LOG_FLOOR:.2f}" if s <= A.LOG_FLOOR else f"score {s:.2f}"), fontsize=7, labelpad=1.2, color=C_ALL if face else GREY)
+            if j == 0:
+                ax.set_ylabel(name, fontsize=7.5, labelpad=2)
+    fig.subplots_adjust(left=0.05, right=0.995, top=0.997, bottom=0.135 / fig.get_figheight(), wspace=0.05, hspace=0.135 / cell)
+    return fig
+
+
+def fig_failures(items: list):
+    """Rule vii: spots that GRV still turns into a face. Top: bicubic input; bottom: after GRV."""
+    import matplotlib.pyplot as plt
+    style()
+    n = len(items)
+    cell = min(1.2, COL1 * 0.94 / max(n, 2))
+    w = n * cell + 0.22
+    fig, axs = plt.subplots(2, n, figsize=(w, 2 * cell + 0.5), squeeze=False)
+    for j, it in enumerate(items):
+        k = 360 / (it["region"][2] - it["region"][0])
+        for i, im in enumerate((it["before"], it["after"])):
+            axs[i, j].imshow(im, interpolation="lanczos"); _frame(axs[i, j])
+        if it["box"] is not None:
+            b = np.array(it["box"], float)
+            b[[0, 2]] = (b[[0, 2]] - it["region"][0]) * k; b[[1, 3]] = (b[[1, 3]] - it["region"][1]) * k
+            _rect(axs[1, j], b, C_ALL, lw=1.3)
+        axs[0, j].set_title(f"score {it['before_score']:.2f}", fontsize=7, pad=2, color=GREY)
+        axs[1, j].set_xlabel(f"\"face\" {it['score']:.2f}\ngate {it['gate_p']:.2f}", fontsize=7, labelpad=2, linespacing=1.15)
+    axs[0, 0].set_ylabel("Bicubic", fontsize=7.5, labelpad=2); axs[1, 0].set_ylabel("After GRV", fontsize=7.5, labelpad=2)
+    h = fig.get_figheight()
+    fig.subplots_adjust(left=0.17 / w, right=0.995, top=1 - 0.15 / h, bottom=0.34 / h, wspace=0.05, hspace=0.05)
+    return fig
+
+
+def _tags(ax, items: list, frame_hw):
+    """Small labels next to their boxes, inside the frame and apart from each other. items: [(box, text, colour)]."""
+    H, W = frame_hw
+    px = W / (COL2 * 0.985 / 3 * 72)                             # frame pixels per typographic point
+    done = []
+    for box, text, col in sorted(items, key=lambda t: (t[0][1], t[0][0])):
+        w, h = (3.6 * len(text) + 3) * px, 9.5 * px
+        g = 2 * px
+        best = None
+        for x, y in ((box[0], box[1] - g - h), (box[0], box[3] + g), (box[2] + g, box[1]), (box[0] - g - w, box[1]), (box[2] - w, box[1] - g - h), (box[2] - w, box[3] + g),
+                     (box[0], box[1] - 2 * g - 2 * h), (box[0], box[3] + 2 * g + h)):
+            x, y = min(max(x, 0), W - w), min(max(y, 0), H - h)
+            c = sum(max(0, min(x + w, a + e) - max(x, a)) * max(0, min(y + h, b + f) - max(y, b)) for a, b, e, f in done)
+            c += 0.3 * sum(max(0, min(x + w, q[0][2]) - max(x, q[0][0])) * max(0, min(y + h, q[0][3]) - max(y, q[0][1])) for q in items)
+            if best is None or c < best[0] - 1e-9:
+                best = (c, x, y)
+        _, x, y = best
+        done.append((x, y, w, h))
+        ax.text(x + w / 2, y + h / 2, text, fontsize=7, color=col, ha="center", va="center", zorder=8, bbox=dict(fc="white", ec="none", pad=0.5, alpha=0.88))
+
+
+def fig_walkthrough(img: np.ndarray, o: dict, rec: dict, m: dict, gt, cond: str, gate_cut: float, tau: float, tau_grv: float):
+    """Rule v: GRV on one frame. (a) candidates with their gate probability, (b) the image after restoring the accepted
+    ones, (c) detections with their score before and after the verify step. Only detections that at least one of the two scores would report
+    are drawn in (c). Returns (figure, counts)."""
+    import matplotlib.pyplot as plt
+    style()
+    H, W = img.shape[:2]
+    b, ig = np.asarray(gt[0], float).reshape(-1, 4), gt[1]
+    co, gp = cands_orig(rec, cond), np.asarray(rec["gate_p"][DET], float)
+    raw, new = (A.arr(m["dets"][f"{a}_{RESTORER}|{DET}"]) for a in ("P3e", "GRV"))
+    if raw.shape != new.shape or (len(raw) and np.abs(raw[:, :4] - new[:, :4]).max() > 1e-6):
+        raise AssertionError("verify changed the boxes or their order")
+    fig, axs = plt.subplots(1, 3, figsize=(COL2, COL2 * 0.985 / 3 * H / W + 0.24))
+    P1, PE = o["images"]["P1"], o["images"][f"P3e_{RESTORER}|{DET}"]
+    for ax, im, t in zip(axs, (P1, PE, PE), ("(a) Gate: probability of a real face", "(b) Restore: accepted candidates only", "(c) Verify: score before \u2192 after")):
+        ax.imshow(cv2.cvtColor(im, cv2.COLOR_BGR2RGB), extent=(0, W, H, 0), interpolation="lanczos"); _frame(ax)
+        ax.set_title(t, fontsize=8, pad=3)
+    ok = gp >= gate_cut
+    for c, k in zip(co, ok):
+        _rect(axs[0], c[:4], C_GRV if k else C_ALL, "-" if k else (0, (2, 1.2)), 1.2)
+        if k:
+            _rect(axs[1], c[:4], C_GRV, "-", 1.2)
+    _tags(axs[0], [(c[:4], f"{p:.2f}", C_GRV if k else C_ALL) for c, p, k in zip(co, gp, ok)], (H, W))
+    n = {"candidates": len(co), "accepted": int(ok.sum()), "kept": 0, "removed": 0}
+    T = []
+    for r, q in zip(raw, new):
+        s0, s1 = r[4], q[4]
+        if s0 < tau and s1 < tau_grv:
+            continue
+        keep = s1 >= tau_grv
+        n["kept" if keep else "removed"] += 1
+        _rect(axs[2], r[:4], C_ORA if keep else C_ALL, "-" if keep else (0, (2, 1.2)), 1.2)
+        T.append((r[:4], f"{s0:.2f} \u2192 {s1:.2f}", C_ORA if keep else C_ALL))
+    _tags(axs[2], T, (H, W))
+    for ax in axs:
+        ax.set_xlim(0, W); ax.set_ylim(H, 0)
+    f = fig.get_figheight()
+    fig.subplots_adjust(left=0.003, right=0.997, top=1 - 0.19 / f, bottom=0.02 / f, wspace=0.03)
+    kinds = A.candidate_kind(co, b, ig) if len(co) else np.zeros(0)
+    n["faces_accepted"] = int(((kinds == "face") & ok).sum()) if len(co) else 0
+    return fig, n
