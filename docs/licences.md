@@ -48,6 +48,11 @@ seeds, parameters), our own ChokePoint boxes, and aggregate numbers.
    WIDER FACE is used only for numbers. Qualitative figures use **ChokePoint** frames
    (CC BY-NC 4.0 allows adapted versions with attribution), credited in the caption.
    DARK FACE (no licence stated) is also not shown in modified form.
+   *Re-checked 23 Dec 2026.* ChokePoint: Zenodo record 815657 states CC BY-NC 4.0; the official page
+   (arma.sourceforge.net/chokepoint) allows use for non-commercial research and names scientific
+   publications. Conditions: cite Wong et al. 2011 and NICTA, keep the licence notice, and say clearly that the
+   pictures were altered. Neither page says anything about showing the people, so that is an ethics question for the
+   supervisor and the venue. WIDER FACE: CC BY-NC-ND on the official page. DARK FACE: no terms on the UG2+ page.
 2. **SCRFD / buffalo_l:** kept. Our use is non-commercial academic research, and the
    weights are never redistributed. The paper states the source and terms.
 
