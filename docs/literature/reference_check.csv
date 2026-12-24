@@ -1,56 +1,56 @@
-key,last_checked,checked_on,note
-cui2021aet,2026-12-24,official DOI record (Crossref),pages 2533-2542 confirmed; the authors' repository gives other page numbers
-wong2011chokepoint,2026-12-24,official DOI record (Crossref),pages added
-deng2020retinaface,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link
-yang2016wider,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link
-wang2021hlaface,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link
-pei2018haze,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link
-wang2021gfpgan,2026-12-24,official DOI record (Crossref),pages changed to those of the DOI record
-wang2021realesrgan,2026-12-24,official DOI record (Crossref),DOI added
-yang2020ug2,2026-12-24,official DOI record (Crossref),DOI added
-li2025frsurvey,2026-12-24,official DOI record (Crossref),author list corrected (an early draft had other authors); issue year 2026
-qi2023yolo5face,2026-12-24,official DOI record (Crossref),new entry: detector used in the study
-tommy2025fsrcnn,2026-12-24,official DOI record (Crossref),new entry; TO FINISH: last page; full text not read yet
-wang2004ssim,2026-12-24,PubMed record,
-li2022lowlightsurvey,2026-12-24,PubMed record,
-yue2024difface,2026-12-24,PubMed record,
-dooley2022robustness,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link
-guo2022scrfd,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link
-zhou2022codeformer,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link
-tao2025mgfr,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link
-sun2022rethinking,2026-12-24,conference record (title and all authors),new entry; no DOI for this venue; official OpenReview link
-blau2018perception,2026-12-24,conference record (title and all authors),
-guo2020zerodce,2026-12-24,conference record (title and all authors),
-bai2018tinyfacegan,2026-12-24,conference record (title and all authors),
-zhang2018lpips,2026-12-24,conference record (title and all authors),
-miao2024waveface,2026-12-24,conference record (title and all authors),
-wang2025osdface,2026-12-24,conference record (title and all authors),
-du2024dainet,2026-12-24,conference record (title and all authors),
-wang2024lowlightfsr,2026-12-24,conference record (title and all authors),
-kim2024sr4ir,2026-12-24,conference record (title and all authors),
-hu2017tiny,2026-12-24,conference record (title and all authors),"TO FINISH: pages are the IEEE ones, link is the CVF one; confirm the DOI"
-lin2024diffbir,2026-12-24,conference record (title and all authors),TO FINISH: pages
-chen2025unirestore,2026-12-24,authors' official repository,
-jiang2023fsrsurvey,2026-12-24,authors' official repository,
-chen2025ntireface,2026-12-24,authors' official repository,
-pham2026taskguard,2026-12-24,official page,"arXiv preprint, not peer reviewed"
-yang2026saferestore,2026-12-24,official page,"new entry; arXiv preprint, not peer reviewed"
-zhang2026detas,2026-12-24,official page,"new entry; arXiv preprint, not peer reviewed"
-yang2026redetection,2026-12-24,official page,"new entry; SSRN preprint, not peer reviewed; abstract only"
-spektor2026enhance,2026-12-24,official page,new entry; TO FINISH: confirm the DOI
-chen2024fsrqa,2026-12-06/10,"official page, first check only",TO FINISH: second check
-liu2021lowlightbench,2026-12-06/10,"official page, first check only",TO FINISH: second check
-zhang2020mtgan,2026-12-06/10,"official page, first check only",TO FINISH: second check
-wang2023efficientsrface,2026-12-06/10,"official page, first check only",TO FINISH: second check
-haris2021taskdriven,2026-12-06/10,"official page, first check only",TO FINISH: second check
-liu2018denoising,2026-12-06/10,"official page, first check only",TO FINISH: second check
-saleem2025underwater,2026-12-06/10,"official page, first check only",TO FINISH: second check
-awad2026underwater,2026-12-06/10,"official page, first check only",TO FINISH: second check
-holm1979,2026-12-06/10,"official page, first check only",TO FINISH: second check
-cheng2018survface,2026-12-06/10,"official page, first check only",TO FINISH: second check
-dai2016srhelpful,2026-12-06/10,"official page, first check only","TO FINISH: second check, pages"
-cheng2018tinyface,2026-12-06/10,"official page, first check only","TO FINISH: second check, pages"
-jiang2026sfiqa,2026-12-06/10,"official page, first check only","TO FINISH: second check, volume and pages if printed"
-gunther2017ucccs,2026-12-06/10,"official page, first check only","TO FINISH: second check, replace the arXiv link with the IEEE DOI and pages"
-kasim2024watchlist,2026-12-06/10,"official page, first check only","TO FINISH: second check, replace the arXiv link with the IEEE DOI and pages"
-das2026cvblcctv,2026-12-06/10,"official page, first check only","TO FINISH: final conference details (ask the supervisor, who is an author)"
+key,in_paper,last_checked,checked_on,note,reason_not_used
+cui2021aet,no,2026-12-24,official DOI record (Crossref),pages 2533-2542 confirmed; the authors' repository gives other page numbers,general objects in the dark; DAI-Net is the recent example
+wong2011chokepoint,yes,2026-12-24,official DOI record (Crossref),pages added,
+deng2020retinaface,yes,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link,
+yang2016wider,yes,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link,
+wang2021hlaface,yes,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link,
+pei2018haze,no,2026-12-24,official DOI record (Crossref),pages added; DOI is the main link,haze and classification; far from our topic
+wang2021gfpgan,yes,2026-12-24,official DOI record (Crossref),pages changed to those of the DOI record,
+wang2021realesrgan,yes,2026-12-24,official DOI record (Crossref),DOI added,
+yang2020ug2,yes,2026-12-24,official DOI record (Crossref),DOI added,
+li2025frsurvey,yes,2026-12-24,official DOI record (Crossref),author list corrected (an early draft had other authors); issue year 2026,
+qi2023yolo5face,yes,2026-12-24,official DOI record (Crossref),new entry: detector used in the study,
+tommy2025fsrcnn,yes,2026-12-24,official DOI record (Crossref),new entry; TO FINISH: last page; full text not read yet,
+wang2004ssim,no,2026-12-24,PubMed record,,SSIM is not reported in the final tables
+li2022lowlightsurvey,no,2026-12-24,PubMed record,,low light is one condition only; Liu et al. already compare enhancers for detection
+yue2024difface,yes,2026-12-24,PubMed record,,
+dooley2022robustness,yes,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link,
+guo2022scrfd,yes,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link,
+zhou2022codeformer,yes,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link,
+tao2025mgfr,yes,2026-12-24,conference record (title and all authors),no DOI for this venue; official OpenReview link,
+sun2022rethinking,yes,2026-12-24,conference record (title and all authors),new entry; no DOI for this venue; official OpenReview link,
+blau2018perception,yes,2026-12-24,conference record (title and all authors),,
+guo2020zerodce,yes,2026-12-24,conference record (title and all authors),,
+bai2018tinyfacegan,yes,2026-12-24,conference record (title and all authors),,
+zhang2018lpips,yes,2026-12-24,conference record (title and all authors),,
+miao2024waveface,no,2026-12-24,conference record (title and all authors),,not used in the study; OSDFace is the recent example
+wang2025osdface,yes,2026-12-24,conference record (title and all authors),,
+du2024dainet,yes,2026-12-24,conference record (title and all authors),,
+wang2024lowlightfsr,no,2026-12-24,conference record (title and all authors),,joint low-light and super-resolution model; not compared here
+kim2024sr4ir,yes,2026-12-24,conference record (title and all authors),,
+hu2017tiny,yes,2026-12-24,conference record (title and all authors),"TO FINISH: pages are the IEEE ones, link is the CVF one; confirm the DOI",
+lin2024diffbir,no,2026-12-24,conference record (title and all authors),TO FINISH: pages,not used in the study; DifFace and OSDFace cover diffusion restorers
+chen2025unirestore,no,2026-12-24,authors' official repository,,trained general model; SR4IR and Sun et al. cover this group
+jiang2023fsrsurvey,no,2026-12-24,authors' official repository,,one recent survey is enough (Li et al.)
+chen2025ntireface,yes,2026-12-24,authors' official repository,,
+pham2026taskguard,yes,2026-12-24,official page,"arXiv preprint, not peer reviewed",
+yang2026saferestore,yes,2026-12-24,official page,"new entry; arXiv preprint, not peer reviewed",
+zhang2026detas,no,2026-12-24,official page,"new entry; arXiv preprint, not peer reviewed",preprint; large-language-model agent for whole images; not close enough
+yang2026redetection,yes,2026-12-24,official page,"new entry; SSRN preprint, not peer reviewed; abstract only",
+spektor2026enhance,yes,2026-12-24,official page,new entry; TO FINISH: confirm the DOI,
+chen2024fsrqa,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,quality scoring of restored faces; not needed for our argument
+liu2021lowlightbench,yes,2026-12-24,official DOI record (Crossref),issue added,
+zhang2020mtgan,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,extension of Bai et al. 2018 by the same authors
+wang2023efficientsrface,yes,2026-12-24,official DOI record (Crossref),,
+haris2021taskdriven,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,older; SR4IR is the recent example
+liu2018denoising,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,denoising for other tasks; older
+saleem2025underwater,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,same group and point as Awad et al. 2026
+awad2026underwater,yes,2026-12-24,official DOI record (Crossref),,
+holm1979,yes,2026-12-06/10,"official page, first check only",TO FINISH: second check,
+cheng2018survface,no,2026-12-06/10,"official page, first check only",TO FINISH: second check,same authors and point as the TinyFace paper
+dai2016srhelpful,yes,2026-12-24,"dblp, researchr and the ETH library",pages added,
+cheng2018tinyface,yes,2026-12-24,official DOI record (Crossref),pages added,
+jiang2026sfiqa,no,2026-12-06/10,"official page, first check only","TO FINISH: second check, volume and pages if printed","face quality scoring, not detection"
+gunther2017ucccs,no,2026-12-06/10,"official page, first check only","TO FINISH: second check, replace the arXiv link with the IEEE DOI and pages",older edition of the same challenge; the 2024 edition is cited
+kasim2024watchlist,yes,2026-12-24,university library record and arXiv page,DOI added instead of the arXiv link,
+das2026cvblcctv,yes,2026-12-24,arXiv page and conference page,CVMI 2026 took place 30 Oct - 1 Nov 2026; TO FINISH: DOI and pages once it is in IEEE Xplore (ask the supervisor),

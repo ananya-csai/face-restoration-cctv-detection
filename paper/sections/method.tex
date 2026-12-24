@@ -40,7 +40,7 @@ the preparation step.
 \node[glabel, text=frameB] at (g3.north west) {Detection};
 \node[box, text width=3.1cm, anchor=west] (m1) at (16.25,1.95) {\textbf{Accuracy}\\ \scriptsize AP@0.5/0.75 by face size,\\ \scriptsize recall at fixed FPPI};
 \node[box, text width=3.1cm, anchor=west] (m2) at (16.25,0.7) {\textbf{Invented-face audit}\\ \scriptsize hallucination rate $H$,\\ \scriptsize no-face frames};
-\node[box, text width=3.1cm, anchor=west] (m3) at (16.25,-0.55) {\textbf{Quality and cost}\\ \scriptsize PSNR/SSIM/LPIPS,\\ \scriptsize time per image};
+\node[box, text width=3.1cm, anchor=west] (m3) at (16.25,-0.55) {\textbf{Quality and cost}\\ \scriptsize PSNR/LPIPS,\\ \scriptsize time per image};
 \node[box, text width=3.1cm, anchor=west] (m4) at (16.25,-1.8) {\textbf{Analysis}\\ \scriptsize bootstrap CIs, Eq.~(\ref{eq:decomp}),\\ \scriptsize per-face rule (H7)};
 \begin{scope}[on background layer]
 \node[grp=frameD, fill=tintD, inner xsep=9pt, fit=(m1)(m2)(m3)(m4)] (g4) {};

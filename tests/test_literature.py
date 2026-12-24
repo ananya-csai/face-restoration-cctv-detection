@@ -58,3 +58,12 @@ def test_paper_bib_entries_have_doi_or_url():
         return
     for key, body in re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*?)\n\}", bib.read_text(), re.S):
         assert re.search(r"\b(doi|url)\s*=", body), f"{key} has neither doi nor url"
+
+
+def test_reference_list_is_complete_and_every_entry_is_used(capsys):
+    import sys
+    sys.path.insert(0, str(ROOT / "tools"))
+    import check_references as c
+    assert c.main() == 0, capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "not cited yet: none" in out, out

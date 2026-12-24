@@ -116,3 +116,12 @@ Closest works found (GRV = gate per face, restore, re-score with evidence from b
 Effect on the wording: each part of GRV has a close relative, so the paper says "we propose GRV" and
 does not call it novel or first. The study gap (face restorers before fixed face detectors, with a
 size control and a count of invented faces) was still not filled by any work found.
+
+## 24 Dec 2026 — survey closed, final reference list
+
+The survey is closed after three rounds (6 December; 9-10 December; 24 December 2026). The paper cites 37
+works: the data, models and measures the study uses, and the closest related work. 18 other checked
+works are not cited; they are kept in `references_not_used.bib`, with a reason for each in
+`reference_check.csv`. Unreviewed preprints are cited only when they are very close to the study
+(TaskGuard, SafeRestore, Yang and Seong) and are named as preprints. One short update search is
+planned just before submission.
