@@ -969,6 +969,31 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
   So the tools are ahead on synthetic damage, GRV with GFPGAN is ahead of whole-image Real-ESRGAN on these real images, and neither beats bicubic
   there. (d) The picture of rule (vi) also shows GRV on the same spots; by rule (i) GRV does not report them, so it is an illustration only.
 
+## 10.15 Which spots does each rule repair? (24 Dec 2026; post hoc; before any test-A, test-B or DARK FACE number of this kind exists)
+
+GRV is described as useful for systems that also need repaired faces, but how many of the repaired spots are real faces was never reported.
+A reader can also ask whether the gate network is needed, or whether a rule on the detector's own score is enough. Notebook 17c answers both from
+the saved logs of the gated runs (CPU, no model is run, nothing is fitted on test images).
+
+- *Rules compared.* `all`: every candidate (P3). `gate`: the frozen gate cut-off (GRV). `score`: bicubic score at or above a cut-off that keeps 90% of the
+  true faces on WIDER val, the same rule as the gate's own cut-off. `reported`: bicubic score at or above the frozen operating threshold, i.e. only faces
+  that the detector already reports. `gate_m`: a second gate cut-off that keeps, on val, the same share of true faces as `reported`.
+  The new cut-offs are in `configs/frozen/repair_rules_v1.json`, computed from the val candidates of notebook 19a only.
+- *Measures.* Real-face share: face / (face + background) among the repaired spots, with the kinds of §10.5 (spots in between are left out and counted).
+  Coverage: share of the labelled faces with a repaired spot at IoU >= 0.5. Both pooled over the 14 non-LL conditions; 95% intervals from 1,000
+  resamples of images (ChokePoint: person walks, §10.13).
+- *Decision rule.* Two comparisons at the same share of faces kept on val: `gate` against `score`, and `gate_m` against `reported`. A comparison counts for
+  a detector if the real-face share is higher with the lower interval end above 1 point and coverage is at most 1 point lower. It counts overall if this
+  holds for at least 2 of 3 detectors on test-A and on test-B. Both: the gate earns its place. One: partly. None: a simple score rule is enough, and the
+  paper says so. ChokePoint and DARK FACE are reported but do not decide.
+- *Descriptive.* `gate` against `reported`; faces that GRV and gate + verify report but bicubic does not, and the reverse, from the real runs.
+  No detection result is given for `score`, `reported` or `gate_m`: they were never run.
+- *What was already seen.* All shares on WIDER val and on ChokePoint (SCRFD at original size: all 42.6%, gate 94.5%, score 88.3%, reported 99.0%). On val the
+  gate and `reported` keep different shares of the faces (90 against 93 / 77 / 95%), which is why the comparison at equal shares was chosen.
+- *Checks.* The gate cut-offs must be re-derived from val; background spots, recall and false alarms of bicubic, gate + verify and GRV must equal 16c's tables;
+  the number of repaired spots must equal the one stored by the run.
+- GRV itself does not change. Its claims G1 and G5 do not depend on this result.
+
 ## 11. Change log
 
 | Date | Change | Reason |
@@ -1017,3 +1042,4 @@ test sets but were worse than P1 on DARK FACE. A result that changes sign should
 | 2026-12-23 | §10.12: paper figures (17a) and example pictures (17b), selection rules | Written before any example picture was made |
 | 2026-12-23 | §10.13: ChokePoint intervals with walk-level resampling as committed in §4; 16b, 16c and 18e had resampled frames | Deviation found in an audit; rule written before any corrected interval was computed |
 | 2026-12-23 | §10.14: off-the-shelf tools added to the main table (omitted in the first 17a, and wrongly not named as best plug-in in the 22 Dec summary); descriptive GRV - P4 / P2 comparison; precision-recall curves; picture rules (iv)-(vii) | Audit of the paper notebooks; written before the new comparison and pictures were made |
+| 2026-12-24 | §10.15: which spots each rule repairs, and whether the gate is needed (notebook 17c) | Post hoc, from saved logs; rules written before any test-A, test-B or DARK FACE number of this kind was computed |

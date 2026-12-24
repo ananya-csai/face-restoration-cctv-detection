@@ -5174,6 +5174,111 @@ drive.flush_and_unmount()   # finish writing every file to Drive
 '''),
 ]
 
+NB["17c_repaired_spots.ipynb"] = [
+    md("""
+# 17c — Which spots does each rule repair, and is the gate needed? (DECISIONS 10.15)
+
+Counts, from the saved logs, how many of the repaired spots are real faces: when everything is repaired, with GRV's gate, and with simpler rules.
+- **No new experiment and no GPU.** GRV and all published numbers stay as they are; the notebook stops if it does not reproduce them.
+
+**How to run:** Runtime → Change runtime type → **CPU** (**0 GPU units**) → **Run all** → allow Drive. About **20-60 minutes**, mostly reading from
+Drive. If it stops or disconnects, press **Run all** again: finished parts are kept. At the end take a screenshot of the **STATUS** block.
+"""),
+    BOOT,
+    code(r'''
+# 1. Frozen rules, labels and checks (about 2 minutes)
+!pip install -q -e . --no-deps
+import hashlib, json, subprocess, time, zipfile
+from pathlib import Path
+import pandas as pd
+from frcd import chokepoint as cp, colab, datasets, degrade, grvanalysis as G, paperlogs as L, repairspots as R, stats as S, wider_official
+T0 = time.time()
+dirs = colab.drive_dirs(); O = dirs['outputs']; OUTD = O / 'study_v1'; FIN = O / 'analysis_v1' / 'final'
+OUT = O / 'analysis_v1' / 'repaired_spots'; (OUT / 'rows').mkdir(parents=True, exist_ok=True)
+COMMIT = subprocess.run(['git', 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
+J = lambda f: json.loads(Path('configs/frozen', f).read_text())
+TAUS, TAUS_E2, MODELS = J('operating_thresholds_v1.json')['taus'], J('operating_thresholds_e2_v1.json')['taus'], J('grv_v1.json')['models']
+tau = lambda key: G.tau_of(key, TAUS, TAUS_E2, MODELS)
+CUTS = R.frozen()
+f = O / 'e3_v1' / 'val_candidates.csv.gz'
+new, worst = R.cutoffs(pd.read_csv(f), J('e3_gate_v1.json')['gates'], TAUS)
+assert worst < 1e-9 and all(abs(new[k][d] - CUTS[k][d]) < 1e-9 for k in new for d in new[k]), 'cut-offs are not re-derived'
+print('check passed: all cut-offs re-derived from the validation candidates')
+KEY = hashlib.sha256(b''.join(Path(p).read_bytes() for p in ('src/frcd/repairspots.py', 'configs/frozen/repair_rules_v1.json', 'configs/frozen/grv_v1.json'))).hexdigest()[:10]
+
+base = colab.extract_local(dirs['datasets'] / 'wider_face' / 'wider_face_split.zip', 'wider_val')
+r = datasets.load_wider_annotations(base / 'wider_face_split' / 'wider_face_val_bbx_gt.txt')
+datasets.apply_wider_keep(r, wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt')), 'hard')
+GW = {x['image_id']: (x['boxes'], x['ignore']) for x in r}
+sub = pd.read_csv(O / 'manifests' / 'wider_subset_v2.csv'); IA = sorted(sub[sub.split == 'test'].image_id)
+IB = sorted(pd.read_csv(O / 'manifests' / 'wider_testB_v1_n400.csv').image_id)
+sub = pd.read_csv(O / 'manifests' / 'darkface_subset_v1.csv'); ID = sorted(sub[sub.split == 'test'].image_id)
+GD = L.darkface_gt(dirs['datasets'] / 'dark_face' / 'DarkFace_Train.zip', ID)
+with zipfile.ZipFile(O / 'chokepoint_annot' / 'final_v1' / 'labels_final_v1.zip') as z:
+    z.extractall('/content/final_v1_labels')
+gt = pd.read_csv(O / 'chokepoint_annot' / 'final_v1' / 'gt_final_v1.csv')
+GC = {x['image_id']: (x['boxes'], x['ignore']) for x in cp.load_reviewed(Path('/content/final_v1_labels'), gt)}
+IC = sorted(gt[gt.split == 'test'].image.str[:-4])
+assert (len(IA), len(IB), len(ID), len(IC)) == (600, 400, 452, 503) and not set(IA) & set(IB), 'image lists changed'
+print('images: test-A 600, test-B 400, DARK FACE 452, ChokePoint 503')
+'''),
+    code(r'''
+# 2. Read the logs (about 20-50 minutes; finished conditions are kept on Drive)
+C14 = list(degrade.CONDITIONS)
+walks = L.cluster_weights(L.clusters(gt, IC))
+SETS = [('ChokePoint s2', 'chokepoint_test_grv', ['real_s2'], IC, GC, walks, 'real'), ('ChokePoint x4', 'chokepoint_test_grv', ['real_down4_s4'], IC, GC, walks, 'real'),
+        ('ChokePoint x8', 'chokepoint_test_x8', ['real_down8_s4'], IC, GC, walks, 'real'),
+        ('DARK FACE', 'darkface_test_grv', ['real_lowlight_s2'], ID, GD, S.resample_weights(len(ID)), 'real'),
+        ('test-A', 'wider_test_grv', C14, IA, GW, S.resample_weights(len(IA)), 'testA'), ('test-B', 'wider_testB', C14, IB, GW, S.resample_weights(len(IB)), 'testB')]
+SUM, ROWS = [], {}
+for name, tag, conds, ids, g, W, tab in SETS:
+    hal, met = pd.read_csv(FIN / f'{tab}_hallucination.csv'), pd.read_csv(FIN / f'{tab}_metrics.csv')
+    if tab == 'real':
+        hal, met = hal[hal.data == name], met[met.data == name]
+    parts = []
+    for c in conds:
+        t, q = time.time(), OUT / 'rows' / f"{name.replace(' ', '_')}_{c}_{KEY}.csv.gz"
+        d = pd.read_csv(q) if q.exists() else R.condition_table(OUTD, tag, c, ids, g, CUTS, MODELS, tau)
+        w = R.check_16c(d, hal, met)                       # stops if a published number is not reproduced
+        if not q.exists():
+            d.to_csv(q, index=False)
+        parts.append(d)
+        print(f'{name} {c}: {d.image_id.nunique()} images, equal to 16c (largest difference {w:.0e}), {(time.time() - t) / 60:.1f} min')
+    ROWS[name] = pd.concat(parts, ignore_index=True)
+    for pre in ['none'] + (['LL_'] if name == 'DARK FACE' else []):
+        SUM.append(R.summary(ROWS[name], ids, W, name, pre))
+SUM = pd.concat(SUM, ignore_index=True)
+SUM.to_csv(OUT / 'summary.csv', index=False)
+pd.concat([R.summary(x, ids, W[:200], name).assign(cond=c) for name, _, _, ids, _, W, tab in SETS if tab != 'real' for c, x in ROWS[name].groupby('cond')],
+          ignore_index=True).drop(columns=['same90', 'same_reported']).to_csv(OUT / 'per_condition.csv', index=False)
+'''),
+    code(r'''
+# STATUS
+p1 = lambda x: f'{100 * x:5.1f}'
+ci = lambda r, k: f'{100 * r[k]:+.1f} [{100 * r[k + "_lo"]:.1f}, {100 * r[k + "_hi"]:.1f}]'
+NAME = {'retinaface_r50': 'RetinaFace', 'scrfd_10g': 'SCRFD', 'yolo5face_m': 'YOLO5Face'}
+W_, N_ = R.verdict(SUM)
+T_ = ['=' * 100, f'STATUS: 17c FINISHED | {(time.time() - T0) / 60:.0f} min | code {COMMIT} | every published number reproduced', '=' * 100,
+      'A. Real faces among the repaired spots (%) / labelled faces that get repaired (%)',
+      f'{"":33s}' + ''.join(f'{x:>16s}' for x in ('everything', 'GRV gate', 'score cut', 'only reported', 'gate, same'))]
+for _, r in SUM.iterrows():
+    T_.append(f"{r.data + (' brightened' if r.pre != 'none' else ''):22s}{NAME[r.det]:11s}" + ''.join(f"{p1(r['share_' + k])} /{p1(r['cov_' + k])}   " for k in ('all', 'gate', 'score', 'reported', 'gate_m')))
+T_ += ['', 'B. Decisive comparisons, points (cleaner / faces kept; yes = the rule of 10.15 holds)']
+for _, r in SUM[SUM.data.isin(['test-A', 'test-B'])].iterrows():
+    T_.append(f"{r.data:8s}{NAME[r.det]:11s} gate - score cut: {ci(r, 'dshare_gate_score')} / {ci(r, 'dcov_gate_score')} {'YES' if r.same90 else 'no'}"
+              f" | gate, same - only reported: {ci(r, 'dshare_gate_m_reported')} / {ci(r, 'dcov_gate_m_reported')} {'YES' if r.same_reported else 'no'}")
+T_ += ['', 'C. Real runs: labelled faces newly reported / lost against bicubic (%), and false alarms per image (bicubic -> pipeline)']
+for _, r in SUM.iterrows():
+    T_.append(f"{r.data + (' brightened' if r.pre != 'none' else ''):22s}{NAME[r.det]:11s}" + ' | '.join(
+        f"{n}: +{100 * r['new_' + a]:.1f} / -{100 * r['lost_' + a]:.1f}, {r['fp_P1s']:.2f} -> {r['fp_' + a]:.2f}" for n, a in (('GRV GFPGAN', 'GRV_gfpgan'), ('GRV CodeFormer', 'GRV_codeformer_0.5'), ('gate + verify', 'VP1'))))
+T_ += ['', f'Detectors where it holds: {N_}', f'RESULT: {W_}', '=' * 100]
+print('\n'.join(T_)); (OUT / 'SUMMARY.txt').write_text('\n'.join(T_))
+print('Drive folder: outputs/analysis_v1/repaired_spots')
+from google.colab import drive
+drive.flush_and_unmount()   # finish writing every file to Drive
+'''),
+]
+
 NB["17b_example_pictures.ipynb"] = [
     md("""
 # 17b — Example pictures: real and invented faces (DECISIONS 10.12, 10.14)

@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "rule": "DECISIONS 10.15. score: highest bicubic score that keeps at least 90% of the true-face candidates (label 1) of WIDER val (200 images x 14 conditions, non-LL), the same rule as the gate cut-off. gate_m: highest gate probability that keeps the share of those candidates whose bicubic score reaches the detector's operating threshold",
+ "source": "outputs/e3_v1/val_candidates.csv.gz",
+ "source_sha256": "f7dbd5d15ab84138b8f7e93faf1adb9d76457f7f1b60e31eb3ab82eef6202e23",
+ "thresholds": {
+  "score": {
+   "retinaface_r50": 0.1838739812374115,
+   "scrfd_10g": 0.0982425659894943,
+   "yolo5face_m": 0.1976454108953476
+  },
+  "gate_m": {
+   "retinaface_r50": 0.2184297144412994,
+   "scrfd_10g": 0.6664940714836121,
+   "yolo5face_m": 0.1075050085783004
+  }
+ }
+}
