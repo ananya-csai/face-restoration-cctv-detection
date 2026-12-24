@@ -44,7 +44,7 @@ Consensus thread (core question): https://consensus.app/search/research-question
 - Some paywalled papers were assessed from abstract, introduction and official pages only; this is marked in the matrix where it matters.
 - "Not found" statements refer to this search only and will be re-checked before submission.
 
-## 9 Dec 2026 — refresh before writing (Claude)
+## 9 Dec 2026 — refresh before writing
 
 Searches (web): face SR/restoration improving face detection in surveillance (2025);
 blind face restoration hallucination / identity evaluation (2025); does restoration help

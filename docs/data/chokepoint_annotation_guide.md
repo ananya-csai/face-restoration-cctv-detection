@@ -22,7 +22,7 @@ Tool: https://www.makesense.ai — free, runs in the browser; images are not upl
 4. **Empty frames**: usually no box. If a person is visible, add their face.
 5. Do not decide by what "a detector would find" — label what a person can see.
 
-## makesense.ai steps (menu names may differ slightly; tell Claude if they do)
+## makesense.ai steps (menu names may differ slightly)
 1. Unzip the package on your laptop.
 2. Open makesense.ai → **Get Started** → drop the images of **one sequence** (e.g. all files
    starting `P1E_S2_C2_`) → **Object Detection**.
@@ -37,7 +37,7 @@ Tool: https://www.makesense.ai — free, runs in the browser; images are not upl
 
 ## Time and quality
 - About 670 images; budget 4–6 hours over several sessions. Do the val sequence first
-  (120 images) and send Claude 2–3 screenshots, so problems are caught early.
+  (120 images) and have 2–3 screenshots checked, so problems are caught early.
 - Write down the date and time spent per session (needed for the paper's annotation section).
-- In about a week, Claude will give you ~10% of the images again without your corrections;
+- In about a week, you get ~10% of the images again without your corrections;
   you label them a second time, and we report the agreement.

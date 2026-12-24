@@ -724,8 +724,8 @@ Notebook 18b (`tools/kaggle/run_e2.py`, repo commit logged in each run).
 
 ## 10.10 Proposed method GRV, test-B and the last runs (18 Dec 2026; frozen before notebook 19b, before any GRV output exists)
 
-Frozen now instead of after the 21 Dec meeting (the meeting is a progress report; Ananya and Claude
-decide the design). Nothing below has touched a test image. Everything is fitted on WIDER train (gate)
+Frozen now instead of after the 21 Dec meeting (the meeting is a progress report; the design is not
+decided there). Nothing below has touched a test image. Everything is fitted on WIDER train (gate)
 or WIDER val (thresholds, verify); test-A (the 600 test images) and test-B (below) are only scored.
 
 **A. GRV = Gate -> Restore -> Verify** (per pretrained detector d and restorer r in {GFPGAN, CodeFormer w 0.5}).

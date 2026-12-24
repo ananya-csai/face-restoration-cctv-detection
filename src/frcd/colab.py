@@ -119,7 +119,7 @@ def download_chokepoint(root: Path = DRIVE, want=CHOKEPOINT_WANT) -> Path:
     print("Zenodo files:", ", ".join(f"{f['key']} ({(f['size'] or 0) / 1e6:.0f} MB)" for f in files))
     chosen = pick_chokepoint(files, want)
     if not chosen:
-        print("No file matched", want, "- send this list to Claude.")
+        print("No file matched", want, "- see the list above.")
         return out
     for f in chosen:
         print("downloading", f["key"])

@@ -77,7 +77,7 @@ print('ffmpeg:', shutil.which('ffmpeg'))
 ok = torch.cuda.is_available() and shutil.which('ffmpeg') is not None
 if 'CUDAExecutionProvider' not in ort.get_available_providers():
     print('WARNING: onnxruntime has no CUDA provider, so SCRFD will run on the CPU (slow but correct).')
-print('ALL CHECKS PASSED' if ok else 'SOMETHING IS MISSING - send Claude the output above')
+print('ALL CHECKS PASSED' if ok else 'SOMETHING IS MISSING - see the output above')
 '''),
 ]
 
@@ -120,7 +120,7 @@ if DOWNLOAD_CHOKEPOINT:
     try:
         colab.download_chokepoint()
     except Exception as e:  # not needed until Week 2, so do not stop the notebook
-        print('ChokePoint download failed - send this to Claude:', repr(e))
+        print('ChokePoint download failed:', repr(e))
 '''),
     code(r'''
 # RetinaFace weights (downloaded by facexlib into Drive/weights/facexlib)
@@ -184,7 +184,7 @@ recs = datasets.load_wider_annotations(W['gt_txt'])
 gt_off = wider_official.load_gt(wider_official.download_gt(dirs['datasets'] / 'wider_face' / 'eval_gt'))
 info = datasets.apply_wider_keep(recs, gt_off, 'hard')
 print(info)
-assert info['kept_faces_matched'] >= 0.999 * info['kept_faces_in_list'], 'keep-list matching failed - send Claude this output'
+assert info['kept_faces_matched'] >= 0.999 * info['kept_faces_in_list'], 'keep-list matching failed - see the output above'
 GT = {r['image_id']: r for r in recs}
 
 man = dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv'
@@ -250,9 +250,9 @@ worst = r['diff'].abs().max()
 if worst <= 0.5:
     print(f'RetinaFace reproduces the published numbers (max diff {worst:.2f} points): GATE PASSED')
 elif worst <= 1.5:
-    print(f'RetinaFace is close but not exact (max diff {worst:.2f}): send Claude this table before going on')
+    print(f'RetinaFace is close but not exact (max diff {worst:.2f}): check this table before going on')
 else:
-    print(f'RetinaFace is off by {worst:.2f} points: GATE FAILED - stop and send Claude this table')
+    print(f'RetinaFace is off by {worst:.2f} points: GATE FAILED - stop and check this table')
 print('SCRFD is only a plausibility check (different input size from the published table).')
 '''),
     code(r'''
@@ -303,7 +303,7 @@ NB["03_degradation_preview.ipynb"] = [
 Needs the subset manifest written by notebook 02 (run 02 first).
 
 Shows the 14 conditions on 4 subset images (one per face-size bin). Look at the
-grid and tell Claude if anything looks unrealistic (too dark, too blurred,
+grid and note anything that looks unrealistic (too dark, too blurred,
 compression too blocky, etc.). Ranges are frozen only after this check.
 """),
     BOOT, INSTALL,
@@ -446,7 +446,7 @@ NB["05_chokepoint_inspect.ipynb"] = [
 
 Run 2: the sequence archive contains one archive per camera (C1, C2, C3);
 this version unpacks those too, prints an annotated frame from the XML, and
-draws the eye positions. Send Claude every printed output and the picture.
+draws the eye positions. Check every printed output and the picture.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -924,7 +924,7 @@ passes. CPU is enough; no GPU needed.
    time there is nothing to import — draw every box yourself.
 3. Export YOLO, upload the zip to Drive `outputs/chokepoint_annot/agreement/` named
    `pass2_export.zip`.
-4. Run cell 4. It prints the agreement numbers. Send Claude a screenshot of the output.
+4. Run cell 4. It prints the agreement numbers.
 
 Rules for honesty: do not open your first-pass labels while doing this, and do not
 "fix" the first pass afterwards based on what you see here — we report the numbers as
@@ -1030,7 +1030,7 @@ re-run after a disconnect (finished images are skipped).
 | D | Real data: DARK FACE subset (600 images, 150 val / 450 test) and ChokePoint manifest; GPU memory with the 2048-px cap | no out-of-memory error |
 
 Run all cells in order (about 1.5–2.5 h on a T4, roughly half on an L4). At the end,
-send Claude screenshots of every table and of the summary cell.
+check every table and the summary cell.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -1094,7 +1094,7 @@ idt = gate[gate.restorer == 'identity']
 worst = float((idt.P3_all - idt.P1).abs().max())
 SUMMARY['A_identity_max_abs_diff'] = worst
 SUMMARY['A_passed'] = bool(worst <= 0.01)
-print(f'identity control: largest |P3 - P1| = {worst:.4f} ->', 'PASSED' if worst <= 0.01 else 'FAILED (send Claude this table)')
+print(f'identity control: largest |P3 - P1| = {worst:.4f} ->', 'PASSED' if worst <= 0.01 else 'FAILED (check this table)')
 '''),
     md("## B. Visual check (ChokePoint validation frames, condition s4_blur, RetinaFace candidates, GFPGAN)"),
     code(r'''
@@ -1160,11 +1160,11 @@ try:
     SUMMARY['C_yolo5face_max_abs_diff'] = worst
     SUMMARY['C_passed'] = bool(worst <= 0.5)
     print(f'YOLO5Face at 640 px vs published: largest difference {worst:.2f} points ->',
-          'PASSED' if worst <= 0.5 else 'NOT REPRODUCED (send Claude this table)')
+          'PASSED' if worst <= 0.5 else 'NOT REPRODUCED (check this table)')
 except Exception:
     traceback.print_exc()
     SUMMARY['C_passed'] = False
-    print('Part C failed - send Claude the error above. Part D runs anyway.')
+    print('Part C failed - see the error above. Part D runs anyway.')
 '''),
     code(r'''
 if SUMMARY.get('C_passed'):
@@ -1233,7 +1233,7 @@ worst = float(c3['ours - repo'].abs().max())
 SUMMARY['C3_ours_vs_repo_max_abs_diff'] = worst
 SUMMARY['C_passed'] = bool(worst <= 0.1 and len(preds) == 3226)
 print(f'our wrapper vs the repo script: largest difference {worst:.2f} ->',
-      'PASSED: YOLO5Face adopted' if SUMMARY['C_passed'] else 'FAILED: YOLO5Face not used (send Claude this table)')
+      'PASSED: YOLO5Face adopted' if SUMMARY['C_passed'] else 'FAILED: YOLO5Face not used (check this table)')
 if SUMMARY['C_passed']:
     sub = pd.read_csv(dirs['outputs'] / 'manifests' / 'wider_subset_v2.csv')
     val_ids = sub[sub.split == 'val'].image_id.tolist(); g = [GT[i] for i in val_ids]
@@ -1326,7 +1326,7 @@ SUMMARY['D_peak_GB'] = float(mem['peak GB so far'].max())
 SUMMARY['gpu'] = torch.cuda.get_device_name(0)
 '''),
     code(r'''
-# Summary: send Claude a screenshot of this
+# Summary
 (OUT / 'summary.json').write_text(json.dumps(SUMMARY, indent=1, default=str))
 print(json.dumps(SUMMARY, indent=1, default=str))
 '''),
@@ -1355,7 +1355,7 @@ candidates selected by the frozen H7 rule (fitted on validation) are restored.
 
 No accuracy is computed here. Test results are scored only in the analysis notebook, after
 the H7 rule is fitted on validation and committed (DECISIONS 10.1).
-Send Claude: the speed-check line and the final summary (progress table).
+Check: the speed-check line and the final summary (progress table).
 """),
     BOOT, INSTALL,
     code(r'''
@@ -1450,7 +1450,7 @@ try:
             break
         print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 prog = study.progress_table(OUTD, TAG, degrade.CONDITIONS, len(man))
 prog.to_csv(OUTD / TAG / f'progress_shard{SHARD}of{NUM_SHARDS}.csv', index=False)
@@ -1488,7 +1488,7 @@ larger images (DECISIONS 10.2), the same for every arm.
 4. At the end the last cell prints STATUS and a progress table, then disconnects the runtime.
 
 No accuracy is computed here (analysis notebook only).
-Send Claude: the speed-check line and the final STATUS block.
+Check: the speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -1621,7 +1621,7 @@ try:
             status = 'STOPPED at the time limit: run all again to continue'
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 for tag, man, root, gt, cond in JOBS:
     t = study.progress_table(OUTD, tag, [cond], len(man)).assign(job=tag)
@@ -1655,11 +1655,11 @@ Two parts, chosen in the Settings cell:
   Official code and weights (pinned), run in a separate process. Before any image, a check compares our
   wrapper with the official script on one of DifFace's own example faces. DifFace is slow (about 100
   diffusion steps per face): the speed check prints an estimate from the real candidate counts and
-  **stops the notebook if it is above MAX_HOURS**, so no units are spent without Claude's OK.
+  **stops the notebook if it is above MAX_HOURS**, so no units are spent without an explicit OK.
 
 Same safety as notebooks 12-13 (saved after every image, resumable, second pass for lost lines,
 summary and auto-disconnect). No accuracy is computed here.
-Send Claude: (difface) the check line, the speed-check line and the final STATUS block.
+Check: (difface) the check line, the speed-check line and the final STATUS block.
 '''),
     BOOT, INSTALL,
     code(r'''
@@ -1669,7 +1669,7 @@ SHARD, NUM_SHARDS = 0, 1
 HOURS = 20
 AUTO_DISCONNECT = True
 MAX_HOURS = 16           # difface: stop after the speed check if the estimate is longer
-ALLOW_LONG = False       # set True only when Claude says so
+ALLOW_LONG = False       # set True only after checking the time estimate
 '''),
     code(r'''
 # Load data, detectors and the restorer(s) for this part (about 5-10 minutes)
@@ -1757,7 +1757,7 @@ if PART == 'difface':
     ours = MODELS['difface']([cv2.imread(str(face))], seed=None)[0]     # first call: same random state as the script
     psnr = cv2.PSNR(official, ours)
     print(f'DifFace check: wrapper vs official script PSNR = {psnr:.1f} dB (needs > 35)')
-    assert psnr > 35, 'DifFace wrapper does not match the official script: send Claude a screenshot'
+    assert psnr > 35, 'DifFace wrapper does not match the official script'
 else:
     print('no check needed for this part')
 '''),
@@ -1781,7 +1781,7 @@ if PART == 'difface':
     o = run_image(img, cond0, i0, DET, MODELS, arms=ARMS, sync=torch.cuda.synchronize, gt=GT[i0])
     per = time.time() - t0
     n_crops = sum(len(v) for v in o['cands'].values())
-    assert n_crops == crops_of[i0], 'candidates differ from notebook 12: send Claude a screenshot'
+    assert n_crops == crops_of[i0], 'candidates differ from notebook 12'
     rest_s = sum(v for k, v in o['ms'].items() if '|restore|' in k) / 1e3
     s_crop = rest_s / max(n_crops, 1)
     est_h = (sum(crops_of[i] for i in left) * s_crop + len(left) * (per - rest_s)) / 3600
@@ -1790,7 +1790,7 @@ if PART == 'difface':
           f'-> about {est_h:.1f} h, about {est_h * 2.73:.0f} units on L4')
     if est_h > MAX_HOURS and not ALLOW_LONG:
         raise RuntimeError(f'STOPPED before the real run: {est_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                         'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                         'Now use Runtime -> Disconnect and delete runtime.')
 else:
     i0 = man.image_id.iloc[0]
     img = cv2.imread(str(W['images'] / man.file.iloc[0]))
@@ -1819,7 +1819,7 @@ try:
             break
         print(f'pass {attempt}: {missing} image-conditions not saved; redoing them')
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 prog = study.progress_table(OUTD, TAG, CONDS, len(man))
 prog.to_csv(OUTD / TAG / f'progress_shard{SHARD}of{NUM_SHARDS}.csv', index=False)
@@ -1853,7 +1853,7 @@ Reads the notebook 12 logs of the **200 WIDER validation images** only (never te
 
 **How to run:** Runtime type **CPU** is enough (no GPU units used). If Colab says
 "too many sessions", run it after notebook 13 has finished. **Run all.** About 20-40 minutes.
-Send Claude: the screenshots of the last two cells.
+Check: the last two cells.
 '''),
     BOOT,
     code(r'''
@@ -1963,7 +1963,7 @@ H7V = pd.DataFrame(rows)
 H7V.to_csv(OUTA / 'h7_val_insample.csv', index=False)
 '''),
     code(r'''
-# SUMMARY (send Claude screenshots of this cell's output)
+# SUMMARY
 pd.set_option('display.width', 250); pd.set_option('display.max_columns', 30)
 arms = ['P0', 'P1', 'P2', 'P3_gfpgan', 'P3_codeformer_0.5', 'P3o_gfpgan', 'P3o_codeformer_0.5']
 for det in TAUS:
@@ -1996,7 +1996,7 @@ operating thresholds, the hallucination rate, timing, and paired bootstrap compa
 
 **How to run:** Runtime type **CPU + High-RAM** (no GPU units). **Run all.** About 30-60 minutes.
 Sections whose logs do not exist yet are skipped and say so; run the notebook again later to fill them.
-Send Claude: screenshots of the SUMMARY cell. All tables are saved in Drive `outputs/analysis_v1/test`.
+Check the SUMMARY cell. All tables are saved in Drive `outputs/analysis_v1/test`.
 '''),
     BOOT,
     code(r'''
@@ -2223,7 +2223,7 @@ if (OUTD / 'chokepoint_test_x4').exists() and jobs and jobs[0][0] == 'chokepoint
         print('ChokePoint x4 done')
 '''),
     code(r'''
-# SUMMARY (send Claude screenshots of this output)
+# SUMMARY
 pd.set_option('display.width', 250); pd.set_option('display.max_columns', 30)
 arms = list(T.CORE)
 for det in T.DETS:
@@ -2415,7 +2415,7 @@ exactly as in the study (P1 form). Notebook 18b trains on these.
 **How to run:** Runtime → Change runtime type → **CPU**, **High-RAM ON** (more CPU cores).
 It can run **at the same time** as a GPU notebook in another tab. **Run all**, allow Drive.
 About 1-3 hours. If it stops, open it fresh from GitHub and **Run all** again: finished shards are kept.
-Send Claude: screenshots of the **STATUS** cell and the picture at the end.
+Check: the **STATUS** cell and the picture at the end.
 '''),
     BOOT,
     code(r'''
@@ -2434,7 +2434,7 @@ if not ZIP.exists():
     from huggingface_hub import hf_hub_download, list_repo_files
     files = [f for f in list_repo_files(colab.WIDER_FILES['repo_id'], repo_type='dataset')
              if f.endswith('WIDER_train.zip')]
-    assert files, 'WIDER_train.zip not found in the Hugging Face mirror - send this to Claude'
+    assert files, 'WIDER_train.zip not found in the Hugging Face mirror'
     p = hf_hub_download(colab.WIDER_FILES['repo_id'], files[0], repo_type='dataset')
     shutil.copy(p, ZIP.with_suffix('.part')); ZIP.with_suffix('.part').rename(ZIP)
 print('WIDER_train.zip on Drive: %.0f MB' % (ZIP.stat().st_size / 1e6))
@@ -2496,7 +2496,7 @@ else:
     print('NOT COMPLETE: run the notebook again (Run all); finished shards are kept.')
 '''),
     code(r'''
-# 5. Picture check (for Claude only, not for the paper): 6 random detector inputs with the WIDER boxes
+# 5. Picture check (for checking only, not for the paper): 6 random detector inputs with the WIDER boxes
 import tarfile, cv2, matplotlib.pyplot as plt
 GT = {r['image_id']: r['boxes'] for r in recs}
 rows = e2data.read_rows(OUT / e2data.shard_name(done[0])).sample(6, random_state=0)
@@ -2530,7 +2530,7 @@ a speed check at the start. Each finished epoch is saved on Drive (`outputs/e2_v
 
 Keep the laptop on with this tab open (as for the long runs before). With `AUTO_DISCONNECT = True`
 the runtime disconnects by itself at the end, so no units are wasted; the output stays visible.
-Send Claude: the two **speed check** lines (about 15 minutes after the start) and the **STATUS** block.
+Check: the two **speed check** lines (about 15 minutes after the start) and the **STATUS** block.
 """),
     BOOT,
     code(r'''
@@ -2605,7 +2605,7 @@ threshold by the 10.5 rule: 1 false positive per image), ChokePoint test (`real_
 DARK FACE test, then WIDER test (600 x 14). Saved after every image, resumable, stops at `HOURS`, prints
 STATUS and disconnects. No metric on a test image is computed here (that is notebook 16c).
 
-**How to run:** Runtime type **L4**. **Run all.** Send Claude: the check lines, the speed-check line and
+**How to run:** Runtime type **L4**. **Run all.** Check: the check lines, the speed-check line and
 the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -2614,7 +2614,7 @@ the final STATUS block.
 JOBS_ON = ('wider_val_e2', 'chokepoint_test_e2', 'darkface_test_e2', 'wider_test_e2')   # in this order
 HOURS = 6                # most this session may run
 MAX_HOURS = 4            # stop after the speed check if the estimate is longer
-ALLOW_LONG = False       # set True only when Claude says so
+ALLOW_LONG = False       # set True only after checking the time estimate
 AUTO_DISCONNECT = True
 '''),
     code(r'''
@@ -2710,7 +2710,7 @@ o_pre = run_image(img0, 's4_blur', i0, PRE, MODELS, arms=ARMS, gt=WGT[i0])
 ok1 = all(np.allclose(np.asarray(L12[i0]['dets'][f'P1|{n}'], float).reshape(-1, 5), o_pre['dets'][('P1', n)], atol=1e-3)
           for n in PRE)
 print('check 1: pretrained P1 detections identical to notebook 12:', ok1)
-assert ok1, 'pretrained detections differ from notebook 12: send Claude a screenshot'
+assert ok1, 'pretrained detections differ from notebook 12'
 o_e2 = run_image(img0, 's4_blur', i0, DET, MODELS, arms=ARMS, gt=WGT[i0])
 pairs = (('retinaface_r50', 'retinaface_r50_e2'), ('yolo5face_m', 'yolo5face_m_e2'))
 differ = {e: not (o_pre['dets'][('P1', p)].shape == o_e2['dets'][('P1', e)].shape and
@@ -2723,8 +2723,8 @@ o1 = run_image(cv2.imread(str(W['images'] / FILES[i1])), 's2_none', i1, DET, MOD
 top = {n: float(o1['dets'][('P1', n)][:, 4].max(initial=0)) for n in DET}
 print('check 2: E2 detections differ from pretrained:', differ, '| best score on a clear val face:',
       {n: round(v, 3) for n, v in top.items()})
-assert all(differ.values()), 'E2 detections equal the pretrained ones: send Claude a screenshot'
-assert all(v >= 0.5 for v in top.values()), 'an E2 detector misses a clear face: send Claude a screenshot'
+assert all(differ.values()), 'E2 detections equal the pretrained ones'
+assert all(v >= 0.5 for v in top.values()), 'an E2 detector misses a clear face'
 del PRE
 torch.cuda.empty_cache()
 '''),
@@ -2754,7 +2754,7 @@ print('speed check: ' + ', '.join(f'{t} {s:.2f} s/image' for t, s in sec.items()
       f' -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
 if left_h > MAX_HOURS and not ALLOW_LONG:
     raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                       'Now use Runtime -> Disconnect and delete runtime.')
 '''),
     code(r'''
 # The real run: every job in order. Then the E2 operating thresholds from the val logs (10.5 rule),
@@ -2779,7 +2779,7 @@ try:
             status = 'STOPPED at the time limit: run all again to continue'
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 
 taus = None
@@ -2800,7 +2800,7 @@ try:   # operating thresholds of the fine-tuned detectors: WIDER val P1 only, 14
                      'weights': {n: d.weights['sha256'] for n, d in DET.items()}},
                     OUTA / 'operating_thresholds_e2_v1.json')
 except Exception:
-    status += ' | threshold step failed: send Claude a screenshot'
+    status += ' | threshold step failed: see the text below'
     traceback.print_exc()
 
 for tag, man, root, gt, conds, ms in JOBS:
@@ -2838,9 +2838,9 @@ and the arm P3e.
 2. **Training:** one gate per detector, 10 epochs, seed 0, class-balanced loss, last epoch kept.
 3. **Threshold:** on the 200 WIDER **val** images (14 conditions), the highest threshold that still selects
    at least 90% of true-face candidates.
-4. **Frozen:** weights + thresholds saved as `outputs/e3_v1/e3_gate_v1.json` (Claude copies it to GitHub).
+4. **Frozen:** weights + thresholds saved as `outputs/e3_v1/e3_gate_v1.json` (then copied to GitHub).
 
-No test image is used. **How to run:** Runtime type **L4**. **Run all.** About 1-1.5 hours. Send Claude:
+No test image is used. **How to run:** Runtime type **L4**. **Run all.** About 1-1.5 hours. Check:
 the check line, the training-data summary, the training losses and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -2882,7 +2882,7 @@ if not DONE:
         dst = LOCAL / e2data.shard_name(k)
         if not e2data.shard_ok(dst, ids):
             shutil.copy(SH / e2data.shard_name(k), dst)
-        assert e2data.shard_ok(dst, ids), f'shard {k} incomplete on Drive: send Claude a screenshot'
+        assert e2data.shard_ok(dst, ids), f'shard {k} incomplete on Drive'
         SHARDS.append(dst)
     print('training shards:', len(SHARDS), '| images:', len(man))
 
@@ -2933,7 +2933,7 @@ if not DONE:
         k = min(len(cd), len(lv))
         print(f"   info, val image vs notebook 12's {LV.get('gpu', 'T4')} run, {n}: {len(cd)} vs {len(lv)} candidates; "
               f"largest score difference among the first {k}: {np.abs(cd[:k, 4] - lv[:k, 4]).max(initial=0):.4f}")
-    assert all(ok.values()), 'candidates differ from notebook 12: send Claude a screenshot'
+    assert all(ok.values()), 'candidates differ from notebook 12'
     del LT, LV
 '''),
     code(r'''
@@ -2969,7 +2969,7 @@ if not DONE:
     for n, s in summary.items():
         print(f'  {n}: {s}')
     for n, s in summary.items():
-        assert s['face'] >= 1000 and s['background'] >= 1000, f'{n}: too few labelled candidates - send Claude a screenshot'
+        assert s['face'] >= 1000 and s['background'] >= 1000, f'{n}: too few labelled candidates'
 '''),
     code(r'''
 # 2. Train one gate per detector (10 epochs each, about 2-5 min each)
@@ -3035,7 +3035,7 @@ if FROZEN.exists():
               f"background selected {g['val_bg_selected']:.3f}, AUC {g['val_auc']:.3f} | "
               f"train {g['n_train']} ({g['n_train_face']} faces), last loss {g['loss'][-1]:.4f} | sha256 {g['sha256'][:12]}")
 else:
-    print('STATUS: NOT FINISHED - send Claude a screenshot')
+    print('STATUS: NOT FINISHED - see the output above')
 print('=' * 70)
 if AUTO_DISCONNECT:
     from google.colab import drive, runtime
@@ -3056,7 +3056,7 @@ NB["19b_grv_val.ipynb"] = [
    outputs and the notebook-12 val logs, sets each verified arm's operating threshold (1 false face per image),
    and freezes everything as `outputs/grv_v1/grv_v1.json`. No test image is used.
 
-**How to run:** Runtime type **L4**. **Run all.** About 2.5-3.5 hours. Send Claude: the check lines, the
+**How to run:** Runtime type **L4**. **Run all.** About 2.5-3.5 hours. Check: the check lines, the
 speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -3064,7 +3064,7 @@ speed-check line and the final STATUS block.
 # Settings
 HOURS = 6                # most this session may run
 MAX_HOURS = 5            # stop after the speed check if the estimate is longer
-ALLOW_LONG = False       # set True only when Claude says so
+ALLOW_LONG = False       # set True only after checking the time estimate
 AUTO_DISCONNECT = True
 '''),
     code(r'''
@@ -3150,7 +3150,7 @@ if not DONE:
         ok2[n] = len(v) == len(o['gate_p'][n]) and np.allclose(v.p_gate.to_numpy(), o['gate_p'][n], atol=1e-5)
     print('check 1: P1 detections identical to notebooks 12 / 18c:', ok1)
     print('check 2: gate probabilities identical to 19a:', ok2, '| restored per arm:', o['gated_n'])
-    assert all(ok1.values()) and all(ok2.values()), 'a check failed: send Claude a screenshot'
+    assert all(ok1.values()) and all(ok2.values()), 'a check failed'
     del L12, L18, V19
 '''),
     code(r'''
@@ -3168,7 +3168,7 @@ if not DONE:
     print(f'speed check: {sec:.2f} s per image-condition -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
     if left_h > MAX_HOURS and not ALLOW_LONG:
         raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                           'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                           'Now use Runtime -> Disconnect and delete runtime.')
 '''),
     code(r'''
 # 1. GPU part: P1 + P3e for the 5 detectors on WIDER val (non-LL, DECISIONS 10.10 E)
@@ -3188,7 +3188,7 @@ if not DONE:
         if counts.get('stopped_early'):
             status = 'STOPPED at the time limit: run all again to continue'
     except Exception:
-        status = 'ERROR: send Claude a screenshot of the text below'
+        status = 'ERROR: see the text below'
         traceback.print_exc()
 '''),
     code(r'''
@@ -3225,7 +3225,7 @@ if not DONE and status == 'finished':
             out['models'][key] = m
         FROZEN.write_text(json.dumps(out, indent=1))
     except Exception:
-        status = 'ERROR in the fitting part: send Claude a screenshot of the text below'
+        status = 'ERROR in the fitting part: see the text below'
         traceback.print_exc()
 '''),
     code(r'''
@@ -3263,7 +3263,7 @@ this notebook computes no metric.
 Order: ChokePoint x8, ChokePoint, DARK FACE, WIDER test (the longest). Saved after every image, resumable:
 if it stops at the time limit, open it again and **Run all**; it continues where it stopped.
 
-**How to run:** Runtime type **L4**. **Run all.** About 12-15 hours. Send Claude: the check lines, the
+**How to run:** Runtime type **L4**. **Run all.** About 12-15 hours. Check: the check lines, the
 speed-check line and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -3272,7 +3272,7 @@ speed-check line and the final STATUS block.
 JOBS_ON = ('chokepoint_test_x8', 'chokepoint_test_x8_e2', 'chokepoint_test_grv', 'darkface_test_grv', 'wider_test_grv')
 HOURS = 20               # most this session may run (resumable: Run all again to continue)
 MAX_HOURS = 20           # stop after the speed check if the estimate is longer
-ALLOW_LONG = False       # set True only when Claude says so
+ALLOW_LONG = False       # set True only after checking the time estimate
 AUTO_DISCONNECT = True
 '''),
     code(r'''
@@ -3410,7 +3410,7 @@ for a in GRV_ARMS[1:]:
         print(f'   info, {a}|{n}:', similar(L['dets'][f'{a}|{n}'], o['dets'][(a, n)])[1])
 ok1 = all(v[0] for v in c_p1.values())
 print('check 1: P1 matches 19b:', ok1)
-assert ok1, 'P1 differs from 19b: send Claude a screenshot of the check 1 lines'
+assert ok1, 'P1 differs from 19b: see the check 1 lines'
 for d in DALL.values():
     d.max_side = R
 def face_h(i):
@@ -3451,7 +3451,7 @@ print('speed check: ' + ', '.join(f'{t} {s:.1f} s/image' for t, s in sec.items()
       f' -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
 if left_h > MAX_HOURS and not ALLOW_LONG:
     raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                       'Now use Runtime -> Disconnect and delete runtime.')
 '''),
     code(r'''
 # The real run: every job in order. When it ends it prints a summary, saves progress and disconnects.
@@ -3475,7 +3475,7 @@ try:
             status = 'STOPPED at the time limit: run all again to continue'
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 for tag, man, root, gt, conds, dets, arms, ms in JOBS:
     t = study.progress_table(OUTD, tag, conds, len(man)).assign(job=tag)
@@ -3508,7 +3508,7 @@ Compute rule fixed beforehand: the largest of 600 / 400 / 300 / 200 images whose
 
 Saved after every image, resumable: if it stops (time limit or units), open it again and **Run all**.
 
-**How to run:** Runtime type **L4**. **Run all.** About 15-24 hours, probably two sessions. Send Claude: the
+**How to run:** Runtime type **L4**. **Run all.** About 15-24 hours, probably two sessions. Check: the
 check lines, the speed-check lines and the STATUS block of each session.
 """),
     BOOT, INSTALL,
@@ -3562,7 +3562,7 @@ N_B = json.loads(SIZE.read_text())['n'] if SIZE.exists() else 600
 tb = choose(N_B)
 f = MAN / f'wider_testB_v1_n{N_B}.csv'
 if f.exists():
-    assert pd.read_csv(f).image_id.tolist() == tb.image_id.tolist(), 'test-B manifest on Drive differs: send Claude a screenshot'
+    assert pd.read_csv(f).image_id.tolist() == tb.image_id.tolist(), 'test-B manifest on Drive differs'
 else:
     tb.to_csv(f, index=False)
 assert not (set(tb.image_id) & USED) and len(tb) == N_B
@@ -3613,7 +3613,7 @@ c1.update({n: similar(L18['dets'][f'P1|{n}'], oe['dets'][('P1', n)], floor=0.3, 
 c2 = {n: similar(L12['dets'][f'P3o_gfpgan|{n}'], o['dets'][('P3o_gfpgan', n)])[1] for n in PRE}
 print('check 1 (must pass): P1 matches notebooks 12 / 18c (boxes >= 0.3: IoU >= 0.8, score within 0.05):', c1)
 print('   info, P3o with reused crops vs notebook 12:', c2, '| reused:', o.get('reused'))
-assert all(v[0] for v in c1.values()), 'P1 differs: send Claude a screenshot'
+assert all(v[0] for v in c1.values()), 'P1 differs'
 '''),
     code(r'''
 # Speed check (nothing is saved). In the first session it also fixes the test-B size (600, or 400 if > 24 h).
@@ -3646,7 +3646,7 @@ if not SIZE.exists():
                                 'time': time.strftime('%Y-%m-%d %H:%M:%S')}))
     print(f'test-B size fixed: {n_new} images (largest of 600/400/300/200 with an estimate <= 16 L4-hours)')
     if n_new != N_B:
-        raise RuntimeError(f'Test-B size fixed at {n_new}: please Run all again (nothing was saved). Send Claude this line.')
+        raise RuntimeError(f'Test-B size fixed at {n_new}: please Run all again (nothing was saved).')
 '''),
     code(r'''
 # The real run (resumable). When it ends it prints a summary, saves progress and disconnects.
@@ -3668,7 +3668,7 @@ try:
             status = 'STOPPED at the time limit: run all again to continue'
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 for tag, dets, arms in JOBS:
     t = study.progress_table(OUTD, tag, list(degrade.CONDITIONS), len(bman)).assign(job=tag)
@@ -3706,8 +3706,7 @@ Follows DECISIONS 10.9 D/E/F/H and 10.10 A-H, all written before these results. 
 **How to run:** Runtime type **CPU**, and **High-RAM** if offered (no GPU needed). **Run all.** About 2-4 hours.
 You can close the tab. If Colab disconnects, press Run all again: finished conditions are kept in Drive
 (`analysis_v1/final/cache`) and are not computed again.
-At the end, tell Claude it is done (Claude reads `analysis_v1/final/SUMMARY.txt` from Drive) and send
-screenshots of the SUMMARY cell as a backup.
+At the end, the results are in `analysis_v1/final/SUMMARY.txt` on Drive and in the SUMMARY cell.
 '''),
     BOOT,
     code(r'''
@@ -3868,7 +3867,7 @@ CHK.to_csv(OUTF / 'check_thresholds.csv', index=False)
 del MV, EV
 if not (len(CHK) == 30 and (CHK['diff'] <= 1e-9).all()):
     print(CHK.to_string())
-    raise RuntimeError('CHECK FAILED: the scoring code does not reproduce the frozen thresholds. Send Claude a screenshot.')
+    raise RuntimeError('CHECK FAILED: the scoring code does not reproduce the frozen thresholds.')
 print(f'CHECK PASSED: all {len(CHK)} frozen thresholds re-derived from the val logs (largest difference {CHK["diff"].max():.1e})')
 
 E1F = G.choose_e1(VALN, GT, IDS_V)
@@ -3997,7 +3996,7 @@ for df_, fn in ((RPT, 'real_metrics'), (RCMP, 'real_comparisons'), (RH, 'real_ha
 print('real data done')
 '''),
     code(r'''
-# SUMMARY: shown here and saved as analysis_v1/final/SUMMARY.txt (send Claude screenshots of this output)
+# SUMMARY: shown here and saved as analysis_v1/final/SUMMARY.txt
 pd.set_option('display.width', 220); pd.set_option('display.max_columns', 30); pd.set_option('display.max_colwidth', 40)
 LINES = []
 def show(title, obj=None):
@@ -4085,8 +4084,8 @@ models: P1, P3e and GRV per detector, the gate and verify steps separately, and 
 notebook 12's logs for comparison. It computes no accuracy metric and changes no result.
 
 **How to run:** Runtime type **L4** (the GPU of the main runs). **Run all.** About 10-20 minutes (under 1 unit).
-It can run at the same time as 16c (16c uses a separate CPU runtime). Send Claude the STATUS block;
-Claude also reads `analysis_v1/final/LATENCY.txt` from Drive.
+It can run at the same time as 16c (16c uses a separate CPU runtime). Check the STATUS block;
+the results are in `analysis_v1/final/LATENCY.txt` on Drive.
 '''),
     BOOT, INSTALL,
     code(r'''
@@ -4179,7 +4178,7 @@ try:
                     row[f'verify_{r}'] = 1e3 * (time.perf_counter() - t0)
                 rows.append(row)
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 '''),
     code(r'''
@@ -4231,12 +4230,12 @@ same 9 epochs, no speed check. It answers one question: was the first result onl
 
 **How to run:** Runtime → Change runtime type → **L4 GPU** → Save → **Run all** → allow Drive.
 About **1.5-1.8 hours, about 4.5 compute units**. Keep this tab open and the laptop on; an interrupted run starts again
-from the beginning. The runtime disconnects by itself at the end. Send Claude the **STATUS** block.
+from the beginning. The runtime disconnects by itself at the end. Check the **STATUS** block.
 """),
     BOOT,
     code(r'''
 # Settings
-SEED = 3                 # first run: 2. Use 4 only if Claude says so
+SEED = 3                 # first run: 2
 EPOCHS = 9               # as in the first run - do not change
 WORKERS = 4
 AUTO_DISCONNECT = True
@@ -4281,7 +4280,7 @@ if not DONE:
 # STATUS
 st = (OUT / 'STATUS.txt').read_text().strip() if (OUT / 'STATUS.txt').exists() else 'no status file'
 print('=' * 70)
-print('STATUS:', st if finished() else 'NOT FINISHED - send Claude a screenshot | ' + st)
+print('STATUS:', st if finished() else 'NOT FINISHED - see the output above | ' + st)
 q = OUT / 'yolo5face' / 'summary.json'
 if q.exists():
     d = json.loads(q.read_text()); d.pop('hyp', None)
@@ -4311,7 +4310,7 @@ the code must reproduce notebook 16c's published numbers for the first seed, or 
 
 **How to run:** any GPU: the **free T4 is enough** (L4 also works). **Run all.** About 1.5-3 hours on a T4.
 Everything is saved as it goes: if Colab disconnects, press **Run all** again and it continues.
-At the end tell Claude it is done (Claude reads `analysis_v1/final/SEEDS.txt` from Drive).
+At the end, the results are in `analysis_v1/final/SEEDS.txt` on Drive.
 """),
     BOOT, INSTALL,
     code(r'''
@@ -4411,7 +4410,7 @@ for lab, d, key, tag in (('pretrained', PRE, 'yolo5face_m', 'wider_test'), ('fir
     old = D.read_dets(OUTD, tag, 's4_blur', {f'P1|{key}': 'x'})[i0]['x']
     ok, info = checks.similar(old, o['dets'][('P1', key)], 0.3, 0.8, 0.05)
     print(f'check 1, {lab}: agrees with the log: {ok} {info}')
-    assert ok, f'{lab} differs from its log: send Claude a screenshot'
+    assert ok, f'{lab} differs from its log'
 def big_face(i):
     b, ign = WGT[i]
     return max([b[k, 3] - b[k, 1] for k in range(len(b)) if not ign[k]], default=0)
@@ -4422,7 +4421,7 @@ for s, d in DET.items():
     b = run_image(img1, 's2_none', i1, {d.name: d}, MODELS, arms=('P1',), gt=WGT[i1])['dets'][('P1', d.name)]
     diff = a.shape != b.shape or not np.allclose(a, b, atol=1e-4)
     print(f'check 2, seed {s}: different from the first seed: {diff} | best score on a clear face: {b[:, 4].max(initial=0):.3f}')
-    assert diff and b[:, 4].max(initial=0) >= 0.5, 'send Claude a screenshot'
+    assert diff and b[:, 4].max(initial=0) >= 0.5, 'check 2 failed'
 del PRE, FIRST
 torch.cuda.empty_cache()
 '''),
@@ -4452,7 +4451,7 @@ try:
         if status != 'finished':
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 print('runs:', status, '| errors:', errors)
 '''),
@@ -4516,7 +4515,7 @@ if status == 'finished':
         show(f'check against 16c: largest difference {worst:.1e} | commit {COMMIT[:7]}')
         (OUTF / 'SEEDS.txt').write_text('\n'.join(LINES))
     except Exception:
-        status = 'ERROR in the scores: send Claude a screenshot of the text below'
+        status = 'ERROR in the scores: see the text below'
         traceback.print_exc()
 '''),
     code(r'''
@@ -4547,7 +4546,7 @@ Order: ChokePoint x4, ChokePoint P4, DARK FACE P4, then WIDER P4 (the longest). 
 image, resumable, stops at `HOURS`, prints STATUS and disconnects. The speed check stops the notebook
 before the real run if the estimate is above `MAX_HOURS`.
 
-**How to run:** Runtime type **L4**. **Run all.** Send Claude: the two check lines, the speed-check
+**How to run:** Runtime type **L4**. **Run all.** Check: the two check lines, the speed-check
 line, and the final STATUS block.
 """),
     BOOT, INSTALL,
@@ -4556,7 +4555,7 @@ line, and the final STATUS block.
 JOBS_ON = ('chokepoint_x4', 'chokepoint_p4', 'darkface_p4', 'wider_p4')   # in this order
 HOURS = 20               # most this session may run
 MAX_HOURS = 16           # stop after the speed check if the estimate is longer
-ALLOW_LONG = False       # set True only when Claude says so
+ALLOW_LONG = False       # set True only after checking the time estimate
 AUTO_DISCONNECT = True
 '''),
     code(r'''
@@ -4659,7 +4658,7 @@ f = cman.file[cman.image_id == iid].iloc[0]
 img = cv2.imread(str(PKG / 'images' / f))
 o = run_image(img, 'real_s2', iid, DET, MODELS, arms=P4, gt=CGT[iid])
 print('check 1: P4 faces restored on a ChokePoint frame:', o['p4_faces'])
-assert o['p4_faces']['P4_gfpgan'] > 0 and o['p4_faces']['P4_codeformer'] > 0, 'P4 found no face: send Claude a screenshot'
+assert o['p4_faces']['P4_gfpgan'] > 0 and o['p4_faces']['P4_codeformer'] > 0, 'P4 found no face'
 import matplotlib.pyplot as plt
 out4 = MODELS['p4_gfpgan'](img, 2)
 plt.figure(figsize=(12, 5)); plt.imshow(np.hstack([cv2.resize(img, out4.shape[1::-1], interpolation=cv2.INTER_CUBIC), out4])[..., ::-1])
@@ -4673,7 +4672,7 @@ o = run_image(cv2.imread(str(W['images'] / FILES[i0])), 's4_blur', i0, DET, MODE
 ok = all(np.allclose(np.asarray(L12[i0]['dets'][f'P1|{n}'], float).reshape(-1, 5), o['dets'][('P1', n)], atol=1e-3)
          for n in DET)
 print('check 2: P1 detections identical to notebook 12:', ok)
-assert ok, 'P1 detections differ from notebook 12: send Claude a screenshot'
+assert ok, 'P1 detections differ from notebook 12'
 '''),
     code(r'''
 # Speed check (nothing is saved): one image per job, then an estimate for everything left
@@ -4700,7 +4699,7 @@ print('speed check: ' + ', '.join(f'{t} {s:.1f} s/image' for t, s in sec.items()
       f' -> about {left_h:.1f} h, about {left_h * 2.73:.0f} units on L4')
 if left_h > MAX_HOURS and not ALLOW_LONG:
     raise RuntimeError(f'STOPPED before the real run: {left_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                       'Now use Runtime -> Disconnect and delete runtime.')
 '''),
     code(r'''
 # The real run: every job in order. When it ends it prints a summary, saves progress and disconnects.
@@ -4724,7 +4723,7 @@ try:
             status = 'STOPPED at the time limit: run all again to continue'
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 for tag, man, root, gt, conds, arms, ms in JOBS:
     t = study.progress_table(OUTD, tag, conds, len(man)).assign(job=tag)
@@ -4760,7 +4759,7 @@ NB["15_quality_negative_control.ipynb"] = [
 - **No-reference quality (BRISQUE)** of every pipeline on 100 DARK FACE and 100 ChokePoint test images.
 
 Saved after every image, resumable, prints STATUS and disconnects. About 2-3 hours on L4.
-**How to run:** Runtime type **L4**. **Run all.** Send Claude the speed-check line and the final
+**How to run:** Runtime type **L4**. **Run all.** Check the speed-check line and the final
 STATUS and SUMMARY blocks.
 """),
     BOOT, INSTALL,
@@ -4932,7 +4931,7 @@ print(f'speed check: WIDER {tw:.1f} s, negative control {tn:.1f} s, real {tr:.1f
       f'-> about {est_h:.1f} h, about {est_h * 2.73:.0f} units on L4')
 if est_h > MAX_HOURS and not ALLOW_LONG:
     raise RuntimeError(f'STOPPED before the real run: {est_h:.1f} h is above MAX_HOURS = {MAX_HOURS}. '
-                       'Send Claude this line, then Runtime -> Disconnect and delete runtime.')
+                       'Now use Runtime -> Disconnect and delete runtime.')
 '''),
     code(r'''
 # The real run (saved after every item; run all again to continue after a stop)
@@ -4957,7 +4956,7 @@ try:
         if status != 'finished':
             break
 except Exception:
-    status = 'ERROR: send Claude a screenshot of the text below'
+    status = 'ERROR: see the text below'
     traceback.print_exc()
 print('=' * 70)
 print('STATUS:', status)

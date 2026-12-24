@@ -77,7 +77,7 @@ def fail(stage, e):
     msg = f"FAILED at {stage}: {type(e).__name__}: {e}"
     traceback.print_exc()
     STATUS.write_text(msg + "\n")
-    print("=" * 70 + f"\n{msg}\nSend this to Claude (screenshot of the last 40 lines of the log).\n" + "=" * 70,
+    print("=" * 70 + f"\n{msg}\nSee the last 40 lines of the log.\n" + "=" * 70,
           flush=True)
     sys.exit(0)
 
