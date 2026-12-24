@@ -993,6 +993,15 @@ the saved logs of the gated runs (CPU, no model is run, nothing is fitted on tes
 - *Checks.* The gate cut-offs must be re-derived from val; background spots, recall and false alarms of bicubic, gate + verify and GRV must equal 16c's tables;
   the number of repaired spots must equal the one stored by the run.
 - GRV itself does not change. Its claims G1 and G5 do not depend on this result.
+- *Result (24 Dec, run at 713ac93; every published number reproduced).* Both comparisons hold for 3 of 3 detectors on test-A and on test-B: the gate earns
+  its place. `gate` against `score`, real-face share in points (RetinaFace / SCRFD / YOLO5Face): test-A +2.8 / +16.1 / +3.2, test-B +2.9 / +16.1 / +3.8.
+  `gate_m` against `reported`: +2.9 / +7.0 / +4.4 and +2.9 / +7.6 / +4.9. Coverage differs by at most 0.4 points.
+  Real-face share on test-A, everything repaired -> frozen gate: 63.5 -> 89.6, 13.8 -> 53.5, 70.8 -> 91.5%.
+- *Limits to report with it.* (a) The frozen gate and `reported` are different working points: on test-A with SCRFD, `reported` is cleaner (80.9 against 53.5%) and
+  reaches fewer faces (48.3 against 55.4%); with the other two detectors it is the other way round. (b) DARK FACE: the gate is cleaner in all 12
+  comparisons (+10.9 to +29.1 points), but there it also repairs 2.3 to 6.1 points fewer of the real faces, so the shares kept on val do not carry over.
+  (c) ChokePoint: small or no differences, except SCRFD against `score` at original size (+6.1) and 4x (+2.8). (d) By condition the gate is cleaner in
+  77 and 78 of 84 cells; the clearest exception is RetinaFace in 2x low light (-2.5 to -5.9). (e) This is about which spots are repaired, not about AP50.
 
 ## 11. Change log
 
