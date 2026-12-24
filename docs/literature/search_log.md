@@ -92,3 +92,27 @@ with a size control and a hallucination audit, which is consistent with the gap 
 Section 2 (still "to our knowledge").
 
 Final reference list: 48 entries, all with DOI or official URL; 18 from 2024–2026.
+
+## 24 Dec 2026 — check of works close to GRV (before writing)
+
+Sources: open web search, arXiv, CVF open access, SSRN, Consensus. Queries: selective or gated
+restoration before detection; restoring candidate regions and rejecting false detections; GFPGAN /
+CodeFormer / Real-ESRGAN before face detection; selective re-detection with score calibration.
+
+Closest works found (GRV = gate per face, restore, re-score with evidence from before restoration):
+- Tommy et al., JOIV 9(3), 2025, doi 10.62527/joiv.9.3.3160: CCTV faces, two-step FSRCNN, then a
+  DLib validator against false positives. Abstract read only; full text still to be read.
+- TaskGuard (arXiv 2609.08011), SafeRestore (arXiv 2609.03475), DetAS (arXiv 2605.31174): decide
+  per image whether a restored version is used; none names a face restorer.
+- LQTARanker (Neurocomputing 704:134815, 2026): per-image enhance-or-not, as described in TaskGuard;
+  not read.
+- Bai et al. (CVPR 2018): super-resolves detector candidates and classifies face / non-face, trained
+  together; no gate described.
+- Yang and Seong (SSRN 6592821, 2026, preprint): candidate-guided acceptance and score calibration for
+  a second detection pass on small objects; abstract read only.
+- Spektor et al. (Technologies 14(12):858, 2026): enhancement, restoration and fine-tuning for road
+  object detection, with paired bootstrap and Holm; relevant to the study design, not to GRV.
+
+Effect on the wording: each part of GRV has a close relative, so the paper says "we propose GRV" and
+does not call it novel or first. The study gap (face restorers before fixed face detectors, with a
+size control and a count of invented faces) was still not filled by any work found.
