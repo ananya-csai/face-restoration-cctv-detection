@@ -1,7 +1,7 @@
-% References for the project proposal.
-% Every entry was checked on an official or authoritative page
-% (publisher, CVF Open Access, arXiv, IJCAI, ACM, Crossref, dataset page).
-% Fields that could not be confirmed (for example some page numbers) are left out on purpose.
+% References for the paper.
+% Every entry was checked on an official or authoritative page; what was checked, where and when is in
+% docs/literature/reference_check.csv. Fields that could not be confirmed are left out on purpose.
+% Check with: python tools/check_references.py
 
 % ---------------- Face detection and surveillance benchmarks ----------------
 @inproceedings{gunther2017ucccs,
@@ -17,15 +17,16 @@
   title     = {Robustness Disparities in Face Detection},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
   year      = {2022},
-  url = {https://arxiv.org/abs/2211.15937}
+  url       = {https://openreview.net/forum?id=UXPXs-OYbks}
 }
 
 @inproceedings{yang2016wider,
   author    = {Yang, S. and Luo, P. and Loy, C. C. and Tang, X.},
   title     = {{WIDER FACE}: A Face Detection Benchmark},
   booktitle = {Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {5525--5533},
   year      = {2016},
-  url = {https://arxiv.org/abs/1511.06523}
+  doi       = {10.1109/CVPR.2016.596}
 }
 
 @inproceedings{hu2017tiny,
@@ -41,6 +42,7 @@
   author    = {Deng, J. and Guo, J. and Ververas, E. and Kotsia, I. and Zafeiriou, S.},
   title     = {{RetinaFace}: Single-Shot Multi-Level Face Localisation in the Wild},
   booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {5202--5211},
   year      = {2020},
   doi       = {10.1109/CVPR42600.2020.00525}
 }
@@ -50,13 +52,14 @@
   title     = {Sample and Computation Redistribution for Efficient Face Detection},
   booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
   year      = {2022},
-  url = {https://arxiv.org/abs/2105.04714}
+  url       = {https://openreview.net/forum?id=RhB1AdoFfGE}
 }
 
 @inproceedings{wong2011chokepoint,
   author    = {Wong, Y. and Chen, S. and Mau, S. and Sanderson, C. and Lovell, B. C.},
   title     = {Patch-based Probabilistic Image Quality Assessment for Face Selection and Improved Video-based Face Recognition},
   booktitle = {Proc. IEEE Conf. Computer Vision and Pattern Recognition Workshops (CVPRW)},
+  pages     = {74--81},
   year      = {2011},
   doi       = {10.1109/CVPRW.2011.5981881}
 }
@@ -68,7 +71,7 @@
   volume    = {29},
   pages     = {5737--5752},
   year      = {2020},
-  url = {https://arxiv.org/abs/1904.04474}
+  doi       = {10.1109/TIP.2020.2981922}
 }
 
 @inproceedings{das2026cvblcctv,
@@ -87,17 +90,19 @@
   journal   = {ACM Comput. Surv.},
   volume    = {55},
   number    = {1},
+  pages     = {1--36},
   year      = {2023},
   doi       = {10.1145/3485132}
 }
 
 @article{li2025frsurvey,
-  author    = {Li, W. and Wang, M. and Zhang, K. and Li, J. and Li, X. and Zhang, Y. and Gao, G. and Deng, W. and Lin, C.-W. and others},
+  author    = {Li, W. and Wang, M. and Zhang, K. and Li, J. and Li, X. and Zhang, Y. and Gao, G. and Ma, Z.},
   title     = {Survey on Deep Face Restoration: From Non-blind to Blind and Beyond},
   journal   = {ACM Comput. Surv.},
   volume    = {58},
   number    = {6},
-  year      = {2025},
+  pages     = {1--35},
+  year      = {2026},
   note      = {Art. no. 158},
   doi       = {10.1145/3778162}
 }
@@ -106,9 +111,9 @@
   author    = {Wang, X. and Li, Y. and Zhang, H. and Shan, Y.},
   title     = {Towards Real-World Blind Face Restoration with Generative Facial Prior},
   booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
-  pages     = {9168--9178},
+  pages     = {9164--9174},
   year      = {2021},
-  url = {https://arxiv.org/abs/2101.04061}
+  doi       = {10.1109/CVPR46437.2021.00905}
 }
 
 @inproceedings{zhou2022codeformer,
@@ -116,7 +121,7 @@
   title     = {Towards Robust Blind Face Restoration with Codebook Lookup Transformer},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
   year      = {2022},
-  url = {https://arxiv.org/abs/2206.11253}
+  url       = {https://openreview.net/forum?id=XdDl3bFUNn5}
 }
 
 @inproceedings{wang2021realesrgan,
@@ -125,7 +130,7 @@
   booktitle = {Proc. IEEE/CVF Int. Conf. Computer Vision Workshops (ICCVW)},
   pages     = {1905--1914},
   year      = {2021},
-  url = {https://arxiv.org/abs/2107.10833}
+  doi       = {10.1109/ICCVW54120.2021.00217}
 }
 
 @article{yue2024difface,
@@ -133,6 +138,7 @@
   title     = {{DifFace}: Blind Face Restoration with Diffused Error Contraction},
   journal   = {IEEE Trans. Pattern Anal. Mach. Intell.},
   volume    = {46},
+  number    = {12},
   pages     = {9991--10004},
   year      = {2024},
   doi       = {10.1109/TPAMI.2024.3432651}
@@ -144,7 +150,7 @@
   booktitle = {Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)},
   pages     = {6228--6237},
   year      = {2018},
-  url = {https://arxiv.org/abs/1711.06077}
+  url       = {https://openaccess.thecvf.com/content_cvpr_2018/html/Blau_The_Perception-Distortion_Tradeoff_CVPR_2018_paper.html}
 }
 
 @article{chen2024fsrqa,
@@ -156,7 +162,6 @@
   pages     = {364--373},
   year      = {2024},
   doi       = {10.1109/TBIOM.2024.3389982}
-}
 }
 
 % ---------------- Low-light enhancement and low-light face detection ----------------
@@ -176,15 +181,16 @@
   booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
   pages     = {1780--1789},
   year      = {2020},
-  url = {https://arxiv.org/abs/2001.06826}
+  url       = {https://openaccess.thecvf.com/content_CVPR_2020/papers/Guo_Zero-Reference_Deep_Curve_Estimation_for_Low-Light_Image_Enhancement_CVPR_2020_paper.pdf}
 }
 
 @inproceedings{wang2021hlaface,
   author    = {Wang, W. and Yang, W. and Liu, J.},
   title     = {{HLA-Face}: Joint High-Low Adaptation for Low Light Face Detection},
   booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {16190--16199},
   year      = {2021},
-  url = {https://arxiv.org/abs/2104.01984}
+  doi       = {10.1109/CVPR46437.2021.01593}
 }
 
 @article{li2022lowlightsurvey,
@@ -195,7 +201,7 @@
   number    = {12},
   pages     = {9396--9416},
   year      = {2022},
-  url = {https://arxiv.org/abs/2104.10729}
+  doi       = {10.1109/TPAMI.2021.3126387}
 }
 
 % ---------------- Restoration for downstream tasks ----------------
@@ -250,8 +256,10 @@
   author    = {Pei, Y. and Huang, Y. and Zou, Q. and Lu, Y. and Wang, S.},
   title     = {Does Haze Removal Help {CNN}-based Image Classification?},
   booktitle = {Proc. European Conf. Computer Vision (ECCV)},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {697--712},
   year      = {2018},
-  url = {https://arxiv.org/abs/1810.05716}
+  doi       = {10.1007/978-3-030-01249-6_42}
 }
 
 @inproceedings{dai2016srhelpful,
@@ -398,7 +406,7 @@
   title     = {Overcoming False Illusions in Real-World Face Restoration with Multi-Modal Guided Diffusion Model},
   booktitle = {International Conference on Learning Representations (ICLR)},
   year      = {2025},
-  url       = {https://arxiv.org/abs/2410.04161}
+  url       = {https://openreview.net/forum?id=m9RNBZewW2}
 }
 
 @article{cheng2018survface,
@@ -445,4 +453,69 @@
   pages     = {17969--17979},
   year      = {2025},
   url       = {https://cvpr.thecvf.com/virtual/2025/poster/33166}
+}
+
+% ---------------- Added 24 Dec 2026 ----------------
+@inproceedings{qi2023yolo5face,
+  author    = {Qi, Delong and Tan, Weijun and Yao, Qi and Liu, Jingfeng},
+  title     = {{YOLO5Face}: Why Reinventing a Face Detector},
+  booktitle = {Computer Vision -- ECCV 2022 Workshops},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {228--244},
+  year      = {2023},
+  doi       = {10.1007/978-3-031-25072-9_15}
+}
+
+@inproceedings{sun2022rethinking,
+  author    = {Sun, Shangquan and Ren, Wenqi and Wang, Tao and Cao, Xiaochun},
+  title     = {Rethinking Image Restoration for Object Detection},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2022},
+  url       = {https://openreview.net/forum?id=se2oxj-6Nz}
+}
+
+@article{tommy2025fsrcnn,
+  author    = {{Tommy} and Siregar, Rosyidah and {Rahman Syahputra}, Edy},
+  title     = {Low-Resolution Face Image Reconstruction Using Multi-Stage {FSRCNN} to Improve Face Detection and Tracking Accuracy in {CCTV} Surveillance},
+  journal   = {JOIV: International Journal on Informatics Visualization},
+  volume    = {9},
+  number    = {3},
+  pages     = {1022},
+  year      = {2025},
+  doi       = {10.62527/joiv.9.3.3160}
+}
+
+@article{spektor2026enhance,
+  author    = {Spektor, Ilya and Egorikov, Daniil and Minaev, Evgeniy and Vodyanov, Stepan and Aliev, Pavel},
+  title     = {Enhance, Restore, or Adapt? {A}n Empirical Study of {YOLO} Object Detection Under Adverse Imaging Conditions},
+  journal   = {Technologies},
+  volume    = {14},
+  number    = {12},
+  pages     = {858},
+  year      = {2026},
+  url       = {https://www.mdpi.com/2227-7080/14/12/858}
+}
+
+@misc{yang2026saferestore,
+  author       = {Yang, Shaoliang and Wang, Jun},
+  title        = {{SafeRestore}: Detector-Relative Risk Certificates for Selective Industrial Image Restoration},
+  howpublished = {arXiv preprint arXiv:2609.03475},
+  year         = {2026},
+  url          = {https://arxiv.org/abs/2609.03475}
+}
+
+@misc{zhang2026detas,
+  author       = {Zhang, Wenlun and Yin, Jun and Yoshioka, Kentaro},
+  title        = {Detect in Any Scene: An Agentic Framework for Object Detection with Experience-Aware Reasoning},
+  howpublished = {arXiv preprint arXiv:2605.31174},
+  year         = {2026},
+  url          = {https://arxiv.org/abs/2605.31174}
+}
+
+@misc{yang2026redetection,
+  author       = {Yang, Min-Seok and Seong, Ju-Hyeon},
+  title        = {A Selective Re-Detection Method with Candidate-Guided Acceptance and Score Calibration for Small Object Detection},
+  howpublished = {SSRN preprint 6592821},
+  year         = {2026},
+  doi          = {10.2139/ssrn.6592821}
 }
